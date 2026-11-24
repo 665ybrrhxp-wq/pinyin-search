@@ -803,6 +803,13 @@ main {
 .vk-foot { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .vk-foot .legend { flex-basis: 100%; margin: 6px 0 0; }
 .vk-link { border: 0; background: none; padding: 4px 0; color: var(--ink-2); cursor: pointer; text-decoration: underline; font-size: .88rem; }
+.vk-link.danger { color: var(--t1); }
+.vk-link:disabled { opacity: .4; cursor: default; }
+.vk-count { margin-left: auto; color: var(--ink-3); font-size: .8rem; }
+.vk-tab.vk-new { border-style: dashed; color: var(--ink-2); }
+.vk-tab:disabled { opacity: .5; cursor: default; }
+.vocab-pop { max-height: min(70vh, 460px); overflow-y: auto; }
+.vocab-pop .vp-new { color: var(--accent); }
 
 @media (max-width: 640px) {
   .vocab-open { height: 38px; padding: 0 12px; font-size: .92rem; }
