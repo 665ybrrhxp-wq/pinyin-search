@@ -22,6 +22,7 @@
  *   GET  /health   설정 상태·사용 모델 확인 (비밀번호 불필요, 비밀값은 내보내지 않음)
  *   GET  /usage    비밀번호 확인 + 오늘 남은 횟수
  *   POST /ocr      본문 = JPEG 의 base64 문자열(text/plain), 헤더 X-Access-Password
+ *   GET  /tts?tl=zh-CN|ko&q=…  발음 음성(MP3) — 단어장을 MP4 로 만들 때 사용. 비밀번호 불필요, 사이트 Origin 필수, 200자까지
  *   POST /eval?model=…  모델 비교 평가용 (EVAL_DAILY_LIMIT 를 켰을 때만). 허용된 Claude 모델 하나로만 읽고
  *                  걸린 시간·토큰 수를 돌려줌. 예비 공급자로 넘기지 않으며, 일반 사용 횟수와 따로 셈
  */
@@ -382,6 +383,68 @@ async function callAI(env, base64) {
   throw lastErr || new UpstreamError(503, 'AI 가 제시간에 응답하지 않았어요');
 }
 
+/* ---------------- 발음 음성 (단어장 MP4 만들기용) ---------------- */
+const TTS_LANGS = new Set(['zh-CN', 'ko']);
+const TTS_MAX_CHARS = 200;
+
+/**
+ * Google 번역 음성(MP3)을 대신 받아 CORS 헤더를 붙여 돌려줌.
+ * 앱은 <audio> 로는 재생할 수 있지만, 여러 음성을 이어 붙여 파일로 만들려면 소리 데이터가 필요하고
+ * Google 쪽 응답에는 CORS 헤더가 없어 브라우저에서 직접 읽을 수 없음.
+ * 비밀번호·API 키 불필요, 병음 사전 사이트(Origin)에서 온 요청만 받음. 결과는 7일 동안 Cloudflare 캐시에 둠.
+ */
+async function tts(request, env, url, cors) {
+  if (!request.headers.get('Origin')) return json({ error: '허용되지 않은 사이트예요', code: 'origin' }, 403, cors);
+  const tl = url.searchParams.get('tl') || '';
+  const q = (url.searchParams.get('q') || '').trim();
+  if (!TTS_LANGS.has(tl)) return json({ error: '지원하지 않는 언어예요', code: 'bad_lang' }, 400, cors);
+  const len = [...q].length;
+  if (!len || len > TTS_MAX_CHARS) {
+    return json({ error: `글자는 1~${TTS_MAX_CHARS}자여야 해요`, code: 'bad_text' }, 400, cors);
+  }
+
+  const params = new URLSearchParams({ client: 'gtx', ie: 'UTF-8', tl, q });
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  const cacheKey = new Request(`https://tts-cache.local/tts?${params}`);
+  const withCors = (res) => {
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+    return new Response(res.body, { status: res.status, headers });
+  };
+  if (cache) {
+    const hit = await cache.match(cacheKey).catch(() => null);
+    if (hit) return withCors(hit);
+  }
+
+  const t0 = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), num(env.TTS_TIMEOUT_MS, 10000));
+  let res;
+  try {
+    res = await fetch(`${env.TTS_BASE || 'https://translate.googleapis.com'}/translate_tts?${params}`, { signal: ctrl.signal });
+  } catch {
+    const timedOut = ctrl.signal.aborted;
+    console.log(JSON.stringify({ event: 'tts', tl, len, status: timedOut ? 'timeout' : 'network', ms: Date.now() - t0 }));
+    return timedOut
+      ? json({ error: '음성 서버가 제시간에 응답하지 않았어요', code: 'tts_timeout' }, 504, cors)
+      : json({ error: '음성 서버에 연결하지 못했어요', code: 'tts_upstream' }, 502, cors);
+  } finally {
+    clearTimeout(timer);
+  }
+  // 진단용 로그 — 글자 수만 남기고 내용은 남기지 않음
+  console.log(JSON.stringify({ event: 'tts', tl, len, status: res.status, ms: Date.now() - t0 }));
+  if (!res.ok) {
+    return json({ error: '음성을 받아 오지 못했어요', code: 'tts_upstream', upstreamStatus: res.status }, 502, cors);
+  }
+  const bytes = await res.arrayBuffer();
+  const stored = new Response(bytes, {
+    status: 200,
+    headers: { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'public, max-age=604800' },
+  });
+  if (cache) await cache.put(cacheKey, stored.clone()).catch(() => {});
+  return withCors(stored);
+}
+
 /* ---------------- 요청 처리 ---------------- */
 async function handle(request, env, cors) {
   const url = new URL(request.url);
@@ -430,6 +493,8 @@ async function handle(request, env, cors) {
       cors,
     );
   }
+
+  if (url.pathname === '/tts' && request.method === 'GET') return tts(request, env, url, cors);
 
   if (!providerOrder(env).length || !env.OCR_USAGE || !parsePasswords(env).length) {
     return json({ error: '중계 서버 설정이 끝나지 않았어요 (키·비밀번호·KV 확인)', code: 'not_configured' }, 503, cors);

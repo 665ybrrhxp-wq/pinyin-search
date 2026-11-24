@@ -82,6 +82,10 @@ code {
   max-width: 880px;
   margin: 0 auto;
   padding: 28px 16px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .brand {
@@ -684,7 +688,124 @@ main {
 @keyframes fade { from { opacity: 0; transform: translate(-50%, 6px); } }
 
 /* ---------- 모바일 ---------- */
+/* ---------- 단어장 ---------- */
+.vocab-open {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+  font-weight: 500;
+}
+.vocab-open:hover { border-color: var(--accent); color: var(--accent); }
+.vocab-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: .78rem;
+  line-height: 20px;
+  text-align: center;
+}
+.vocab-btn { font-size: 1.15rem; }
+.vocab-btn.on { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); font-size: 1rem; }
+
+.vocab-pop {
+  position: fixed;
+  z-index: 30;
+  min-width: 190px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+}
+.vocab-pop .vp-title { margin: 4px 8px 6px; font-size: 1.05rem; font-weight: 500; }
+.vocab-pop button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.vocab-pop button:hover, .vocab-pop button:focus-visible { background: var(--surface-2); }
+.vp-check { width: 16px; color: var(--accent); font-weight: 700; }
+.vp-n { color: var(--ink-3); font-size: .8rem; }
+.vocab-pop .vp-open { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; color: var(--ink-2); }
+
+.vk-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+.vk-tab {
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.vk-tab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.vk-tab.on .vp-n { color: inherit; opacity: .8; }
+.vk-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0; }
+.vk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  text-decoration: none;
+  font-weight: 500;
+}
+.vk-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.vk-btn:disabled { opacity: .45; cursor: default; }
+.vk-opt { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--ink-2); }
+.vk-status { min-height: 1.4em; margin: 6px 0 10px; font-size: .9rem; color: var(--ink-2); }
+.vk-now { font-size: .9rem; color: var(--accent); font-weight: 500; min-height: 1.3em; margin-top: 4px; }
+.vk-now:empty { min-height: 0; margin: 0; }
+.vk-status:empty { min-height: 0; margin: 0; }
+.vk-done { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.vk-done p { margin: 0 0 8px; }
+.vk-done audio { width: 100%; margin-bottom: 6px; }
+.vk-list { list-style: none; margin: 0; padding: 0; counter-reset: vk; }
+.vk-list li {
+  counter-increment: vk;
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  grid-template-areas: "n w acts" "n py acts" "n ko acts";
+  column-gap: 8px;
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--line);
+  border-radius: 8px;
+}
+.vk-list li::before { content: counter(vk); grid-area: n; color: var(--ink-3); font-size: .8rem; padding-top: 6px; }
+.vk-list li.now { background: var(--accent-weak); }
+.vk-word { grid-area: w; justify-self: start; border: 0; background: none; padding: 0; cursor: pointer; font-size: 1.3rem; text-align: left; }
+.vk-word:hover { color: var(--accent); }
+.vk-py { grid-area: py; color: var(--ink-2); font-size: .9rem; }
+.vk-ko { grid-area: ko; font-size: .92rem; }
+.vk-acts { grid-area: acts; display: flex; gap: 4px; align-items: center; }
+.icon-btn.sm { width: 32px; height: 32px; font-size: .85rem; }
+.icon-btn:disabled { opacity: .35; cursor: default; }
+.vk-empty { color: var(--ink-3); padding: 12px 2px; }
+.vk-foot { margin-top: 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.vk-foot .legend { flex-basis: 100%; margin: 6px 0 0; }
+.vk-link { border: 0; background: none; padding: 4px 0; color: var(--ink-2); cursor: pointer; text-decoration: underline; font-size: .88rem; }
+
 @media (max-width: 640px) {
+  .vocab-open { height: 38px; padding: 0 12px; font-size: .92rem; }
   .top { padding-top: 18px; }
   .brand-text small { display: none; }
   .search input, .search-btn { height: 48px; }

@@ -86,6 +86,24 @@ npx wrangler secret put ANTHROPIC_API_KEY
 다시 비교하려면: `wrangler.toml` 의 `EVAL_DAILY_LIMIT` 를 `"100"` 으로 바꿔 deploy →
 `node scripts/eval-ocr.js --cases <cases.json> --img <사진 폴더> --rounds 2` (비밀번호는 실행 중 입력) → 끝나면 `"0"` 으로 되돌려 deploy.
 
+## 발음 음성 `/tts` (단어장 MP4 만들기용)
+
+`GET /tts?tl=zh-CN|ko&q=글자` — Google 번역 음성(MP3)을 대신 받아 CORS 헤더를 붙여 돌려줍니다.
+앱은 `<audio>` 로 바로 재생할 수는 있지만, 단어장을 소리 파일 하나로 이어 붙이려면 소리 데이터가 필요하고
+Google 응답에는 CORS 헤더가 없어 브라우저가 직접 읽지 못하기 때문입니다.
+
+- 비밀번호·API 키 불필요 (AI 키가 없어도 동작), 사용 횟수에 세지 않음
+- 병음 사전 사이트(`ALLOWED_ORIGINS`)에서 온 요청만 받음 — Origin 없는 요청은 403
+- 언어는 중국어(`zh-CN`)·한국어(`ko`)만, 글자는 200자까지 (앱은 100자 단위로 나눠 보냄)
+- 같은 글자는 Cloudflare 캐시에 7일 보관 · 로그에는 글자 수만 남김
+- 비공식 무료 음성이라 Google 이 막으면 MP4 만들기가 실패할 수 있음 (모두 듣기는 브라우저가 직접 재생하므로 영향 적음)
+
+## 배포가 아무 말 없이 끝날 때 (한글 경로 문제)
+
+wrangler 4.167 은 폴더 경로에 한글(예: `중국어 TSC`)이 있으면 `Uploaded` 없이 조용히 죽습니다(종료 코드 127 / 0xC0000409).
+`src`, `wrangler.toml`, `package*.json`, `node_modules` 를 영문 경로 폴더에 복사해서 그 안에서 `npx wrangler deploy` 하면 됩니다
+(비밀값은 Cloudflare 에 저장되어 있어 다시 넣을 필요 없음). 배포 후 `/health` 로 확인.
+
 ## 바꾸고 싶을 때
 
 | 하고 싶은 것 | 방법 |

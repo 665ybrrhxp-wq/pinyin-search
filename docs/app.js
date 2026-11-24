@@ -342,6 +342,7 @@ function groupCard(g) {
         ${hskBadge(g.hsk)}
         <button type="button" class="icon-btn" data-act="speak" aria-label="발음 듣기" title="발음 듣기">🔊</button>
         <button type="button" class="icon-btn" data-act="copy" aria-label="복사" title="'한자 (병음): 뜻' 형식으로 복사">⧉</button>
+        <button type="button" class="icon-btn vocab-btn" data-act="vocab" aria-label="단어장에 넣기" title="단어장에 넣기">＋</button>
       </div>
       <p class="headline"><span class="word" lang="zh-Hans">${esc(g.word)}</span> <span class="py"><span class="paren">(</span>${pinyinHTML(
         r0.syllables,
@@ -391,6 +392,7 @@ function charCard(info) {
       <div class="actions">
         <button type="button" class="icon-btn" data-act="speak" aria-label="발음 듣기" title="발음 듣기">🔊</button>
         <button type="button" class="icon-btn" data-act="copy" aria-label="복사" title="'한자 (병음): 뜻' 형식으로 복사">⧉</button>
+        <button type="button" class="icon-btn vocab-btn" data-act="vocab" aria-label="단어장에 넣기" title="단어장에 넣기">＋</button>
       </div>
       <div class="hero">
         <div class="hero-char" lang="zh-Hans">${esc(info.c)}</div>
@@ -420,6 +422,7 @@ function sentenceCard(s) {
       <div class="actions">
         <button type="button" class="icon-btn" data-act="speak" aria-label="문장 발음 듣기" title="문장 발음 듣기">🔊</button>
         <button type="button" class="icon-btn" data-act="copy" aria-label="복사" title="'문장 (병음): 뜻' 형식으로 복사">⧉</button>
+        <button type="button" class="icon-btn vocab-btn" data-act="vocab" aria-label="단어장에 넣기" title="단어장에 넣기">＋</button>
       </div>
       <p class="headline"><span class="word" lang="zh-Hans">${esc(s.hanzi)}</span></p>
     </div>
@@ -807,6 +810,7 @@ function init() {
     if (t.dataset.stroke) return strokeAction(t.dataset.stroke);
     const card = t.closest('.card');
     if (card && t.dataset.act === 'speak') return speak(card.dataset.word);
+    if (card && t.dataset.act === 'vocab') return window.Vocab && window.Vocab.openPicker(card, t);
     if (card && t.dataset.act === 'en') {
       const box = card.querySelector('.en-box');
       const open = box.hidden;

@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 
 const GEMINI_BASE = 'https://gemini.test';
 const CLAUDE_BASE = 'https://claude.test';
+const TTS_BASE = 'https://tts.test';
+const MP3 = [0xff, 0xfb, 1, 2, 3];
 const CLAUDE_MODEL = 'claude-sonnet-5-5';
 const MODEL = 'gemini-9.0-flash'; // 고정 설정(GEMINI_MODEL)으로 쓰는 시험용 모델
 const PLAN = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
@@ -89,6 +91,7 @@ describe('Cloudflare OCR relay (offline)', { concurrency: false }, () => {
   let unexpectedRequests;
   let generate;
   let claude;
+  let ttsUpstream;
 
   before(async () => {
     originalFetch = globalThis.fetch;
@@ -103,6 +106,7 @@ describe('Cloudflare OCR relay (offline)', { concurrency: false }, () => {
       };
       requests.push(request);
       if (url.origin === CLAUDE_BASE) return claude(request);
+      if (url.origin === TTS_BASE) return ttsUpstream(request);
       // Never delegate to the original fetch, including on an unexpected URL.
       if (url.origin !== GEMINI_BASE) {
         unexpectedRequests.push(request);
@@ -135,6 +139,7 @@ describe('Cloudflare OCR relay (offline)', { concurrency: false }, () => {
     requests = [];
     unexpectedRequests = [];
     generate = () => successResponse();
+    ttsUpstream = () => new Response(new Uint8Array(MP3), { headers: { 'Content-Type': 'audio/mpeg' } });
     claude = (request) => {
       const url = new URL(request.url);
       // SDK 1.9.0 sends /v1/messages without a beta query; the beta is a header.
@@ -677,5 +682,62 @@ describe('Cloudflare OCR relay (offline)', { concurrency: false }, () => {
     assert.equal((await evalReq(settings, 'claude-sonnet-5-5')).status, 200);
     await assertError(await evalReq(settings, 'claude-sonnet-5-5'), 429, 'limit_eval');
     assert.equal(claudeRequests().filter((r) => r.method === 'POST').length, 2);
+  });
+
+  const ttsReq = (settings, { tl = 'zh-CN', q = '你好', origin = ORIGIN } = {}) =>
+    worker.fetch(req(`/tts?${new URLSearchParams({ tl, q })}`, { origin }), settings);
+  const ttsRequests = () => requests.filter((r) => new URL(r.url).origin === TTS_BASE);
+
+  test('GET /tts returns MP3 bytes with CORS for the site', async () => {
+    const response = await ttsReq(env({ TTS_BASE }), { q: '我觉得' });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Content-Type'), 'audio/mpeg');
+    assert.equal(response.headers.get('Access-Control-Allow-Origin'), ORIGIN);
+    assert.match(response.headers.get('Cache-Control'), /max-age=604800/);
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], MP3);
+    const up = new URL(ttsRequests()[0].url);
+    assert.equal(up.pathname, '/translate_tts');
+    assert.equal(up.searchParams.get('client'), 'gtx');
+    assert.equal(up.searchParams.get('tl'), 'zh-CN');
+    assert.equal(up.searchParams.get('q'), '我觉得');
+  });
+
+  test('GET /tts works without any AI keys or passwords, and accepts Korean', async () => {
+    const response = await ttsReq(env({ TTS_BASE, GEMINI_API_KEY: '', ACCESS_PASSWORDS: '' }), { tl: 'ko', q: '나는 생각한다' });
+    assert.equal(response.status, 200);
+    assert.equal(new URL(ttsRequests()[0].url).searchParams.get('tl'), 'ko');
+  });
+
+  test('GET /tts requires an allowed site Origin', async () => {
+    await assertError(await worker.fetch(req('/tts?tl=zh-CN&q=%E4%BD%A0'), env({ TTS_BASE })), 403, 'origin');
+    await assertError(await ttsReq(env({ TTS_BASE }), { origin: 'https://evil.example' }), 403, 'origin');
+    assert.equal(ttsRequests().length, 0);
+  });
+
+  test('GET /tts validates language and text length', async () => {
+    const settings = env({ TTS_BASE });
+    await assertError(await ttsReq(settings, { tl: 'en' }), 400, 'bad_lang');
+    await assertError(await ttsReq(settings, { q: '   ' }), 400, 'bad_text');
+    await assertError(await ttsReq(settings, { q: '中'.repeat(201) }), 400, 'bad_text');
+    assert.equal(ttsRequests().length, 0);
+    assert.equal((await ttsReq(settings, { q: '中'.repeat(200) })).status, 200);
+  });
+
+  test('GET /tts reports upstream errors', async () => {
+    ttsUpstream = () => new Response('nope', { status: 500 });
+    const data = await assertError(await ttsReq(env({ TTS_BASE })), 502, 'tts_upstream');
+    assert.equal(data.upstreamStatus, 500);
+  });
+
+  test('GET /tts times out a hanging upstream', { timeout: 1500 }, async () => {
+    ttsUpstream = (request) =>
+      new Promise((_, reject) => {
+        const abort = () => reject(new DOMException('aborted', 'AbortError'));
+        if (request.signal?.aborted) abort();
+        else request.signal?.addEventListener('abort', abort, { once: true });
+      });
+    const started = Date.now();
+    await assertError(await ttsReq(env({ TTS_BASE, TTS_TIMEOUT_MS: '50' })), 504, 'tts_timeout');
+    assert.ok(Date.now() - started < 1000);
   });
 });

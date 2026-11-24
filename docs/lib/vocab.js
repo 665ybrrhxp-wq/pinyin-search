@@ -1,0 +1,529 @@
+/**
+ * 단어장 (단어장1·2·3) — 이 기기(localStorage)에만 저장
+ *  - 단어·문장·한자 카드의 ＋ 버튼으로 넣고 빼기
+ *  - ▶ 모두 듣기: 중국어 → (0.6초) → 한국어 뜻 → (2초) → 다음 항목
+ *  - ⬇ MP4 만들기: 같은 순서를 소리 파일 하나로 (lib/vocab-audio.js, 음성은 중계 서버 /tts 에서 받음)
+ * app.js·lib/vocab-audio.js 다음에 불러옴.
+ */
+(function () {
+'use strict';
+
+const KEY = 'pinyin-search:vocab';
+const RELAY = () => String(window.PINYIN_AI_RELAY || 'https://pinyin-ocr-relay.pinyin-ocr-relay.workers.dev').replace(/\/+$/, '');
+const MAX_ITEMS = 300; // 단어장 하나에 넣을 수 있는 최대 개수
+const svc = window.PinyinService;
+const VA = window.VocabAudio;
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const note = (msg) => (typeof window.toast === 'function' ? window.toast(msg) : console.log(msg));
+
+/* ---------------- 저장 ---------------- */
+function blank() {
+  return { v: 1, active: 0, withMeaning: true, lists: [1, 2, 3].map((n) => ({ name: `단어장${n}`, items: [] })) };
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (d && Array.isArray(d.lists) && d.lists.length === 3) return { ...blank(), ...d };
+  } catch {
+    /* 깨진 값이면 새로 */
+  }
+  return blank();
+}
+let data = load();
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch {
+    note('저장 공간이 부족해 단어장을 저장하지 못했어요');
+  }
+  refreshButtons();
+  updateBadge();
+}
+const listOf = (i) => data.lists[i];
+const has = (i, t) => listOf(i).items.some((x) => x.t === t);
+
+/* ---------------- 카드의 ＋ 버튼 ---------------- */
+function itemFromCard(card) {
+  return {
+    t: card.dataset.word,
+    py: card.dataset.py || '',
+    ko: card.dataset.ko || '',
+    kind: card.classList.contains('sentence') ? 'sentence' : card.classList.contains('char-card') ? 'char' : 'word',
+    at: Date.now(),
+  };
+}
+
+function toggle(i, card) {
+  const t = card.dataset.word;
+  const list = listOf(i);
+  if (has(i, t)) {
+    list.items = list.items.filter((x) => x.t !== t);
+    note(`${list.name}에서 뺐어요: ${t}`);
+  } else {
+    if (list.items.length >= MAX_ITEMS) return note(`${list.name}이 가득 찼어요 (${MAX_ITEMS}개)`);
+    const item = itemFromCard(card);
+    list.items.push(item);
+    note(`${list.name}에 넣었어요: ${t}`);
+    // 뜻이 아직 안 왔으면 조금 뒤에 다시 채움
+    if (!item.ko) setTimeout(() => { if (card.dataset.ko) { item.ko = card.dataset.ko; save(); } }, 4000);
+  }
+  save();
+}
+
+function refreshButtons() {
+  document.querySelectorAll('.card [data-act="vocab"]').forEach((btn) => {
+    const t = btn.closest('.card')?.dataset.word;
+    const where = data.lists.map((l, i) => (l.items.some((x) => x.t === t) ? i + 1 : 0)).filter(Boolean);
+    btn.classList.toggle('on', where.length > 0);
+    btn.textContent = where.length ? '✓' : '＋';
+    btn.title = where.length ? `단어장 ${where.join('·')}에 있음 — 눌러서 바꾸기` : '단어장에 넣기';
+  });
+}
+
+function closePop() {
+  const pop = $('#vocab-pop');
+  if (pop) pop.remove();
+}
+
+function openPicker(card, btn) {
+  closePop();
+  const pop = document.createElement('div');
+  pop.id = 'vocab-pop';
+  pop.className = 'vocab-pop';
+  pop.setAttribute('role', 'menu');
+  const t = card.dataset.word;
+  pop.innerHTML =
+    `<p class="vp-title" lang="zh-Hans">${esc(t)}</p>` +
+    data.lists
+      .map(
+        (l, i) =>
+          `<button type="button" role="menuitemcheckbox" aria-checked="${has(i, t)}" data-vp="${i}"><span class="vp-check">${has(i, t) ? '✓' : ''}</span>${esc(l.name)} <span class="vp-n">${l.items.length}</span></button>`,
+      )
+      .join('') +
+    `<button type="button" class="vp-open" data-vp-open>📒 단어장 열기</button>`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  const h = pop.offsetHeight;
+  const left = Math.min(Math.max(8, r.right - w), window.innerWidth - w - 8);
+  const top = r.bottom + 6 + h > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+  pop.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.vpOpen != null) {
+      closePop();
+      return openPanel();
+    }
+    toggle(Number(b.dataset.vp), card);
+    closePop();
+  });
+  pop.querySelector('button').focus();
+}
+
+/* ---------------- 단어장 화면 ---------------- */
+const ui = { file: null, url: null, playing: null, exporting: null, msg: '' };
+
+function updateBadge() {
+  const n = data.lists.reduce((s, l) => s + l.items.length, 0);
+  const b = $('#vocab-count');
+  if (b) {
+    b.textContent = n ? String(n) : '';
+    b.hidden = !n;
+  }
+}
+
+function openPanel() {
+  $('#vocab').hidden = false;
+  $('#vocab-scrim').hidden = false;
+  document.body.style.overflow = 'hidden';
+  renderPanel();
+  $('#vocab-close').focus();
+}
+
+function closePanel() {
+  stopAll();
+  cancelExport();
+  $('#vocab').hidden = true;
+  $('#vocab-scrim').hidden = true;
+  document.body.style.overflow = '';
+}
+
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+function renderPanel() {
+  const a = data.active;
+  const list = listOf(a);
+  const busy = !!(ui.playing || ui.exporting);
+  $('#vocab-body').innerHTML = `
+    <div class="vk-tabs" role="tablist">${data.lists
+      .map(
+        (l, i) =>
+          `<button type="button" role="tab" aria-selected="${i === a}" class="vk-tab${i === a ? ' on' : ''}" data-vk-tab="${i}">${esc(l.name)} <span class="vp-n">${l.items.length}</span></button>`,
+      )
+      .join('')}</div>
+    <div class="vk-tools">
+      <button type="button" class="vk-btn primary" data-vk="play" ${list.items.length ? '' : 'disabled'}>${ui.playing ? '■ 멈추기' : '▶ 모두 듣기'}</button>
+      <button type="button" class="vk-btn" data-vk="export" ${list.items.length && !ui.playing ? '' : 'disabled'}>${ui.exporting ? '✕ 만들기 취소' : '⬇ MP4 만들기'}</button>
+      <label class="vk-opt"><input type="checkbox" data-vk="meaning" ${data.withMeaning ? 'checked' : ''} ${busy ? 'disabled' : ''}> 한국어 뜻도 읽기</label>
+    </div>
+    <div id="vk-now" class="vk-now" aria-live="polite"></div>
+    <div id="vk-status" class="vk-status" aria-live="polite"></div>
+    ${
+      list.items.length
+        ? `<ol class="vk-list">${list.items
+            .map(
+              (x, i) => `<li data-vk-i="${i}">
+          <button type="button" class="vk-word" data-vk-q="${esc(x.t)}" title="검색하기"><span lang="zh-Hans">${esc(x.t)}</span></button>
+          <span class="vk-py">${esc(x.py)}</span>
+          <span class="vk-ko">${esc(x.ko || '')}</span>
+          <span class="vk-acts">
+            <button type="button" class="icon-btn sm" data-vk-speak="${i}" aria-label="듣기">🔊</button>
+            <button type="button" class="icon-btn sm" data-vk-up="${i}" aria-label="위로" ${i ? '' : 'disabled'}>↑</button>
+            <button type="button" class="icon-btn sm" data-vk-del="${i}" aria-label="빼기">✕</button>
+          </span>
+        </li>`,
+            )
+            .join('')}</ol>`
+        : `<p class="vk-empty">아직 비어 있어요. 검색 결과 카드의 <b>＋</b> 버튼을 눌러 단어나 문장을 넣어 보세요.</p>`
+    }
+    <div class="vk-foot">
+      <button type="button" class="vk-link" data-vk="rename">✎ 이름 바꾸기</button>
+      ${list.items.length ? '<button type="button" class="vk-link" data-vk="clear">비우기</button>' : ''}
+      <p class="legend">단어장은 이 기기(브라우저)에만 저장돼요. MP4 는 음성을 인터넷에서 받아 이 기기에서 만들어요.</p>
+    </div>`;
+  if (ui.file) showFile();
+  else if (ui.msg) setStatus(ui.msg);
+  if (ui.now) setNow(ui.now);
+}
+
+function setStatus(html) {
+  ui.msg = html;
+  const el = $('#vk-status');
+  if (el) el.innerHTML = html;
+}
+
+/** 듣기 진행 표시 (MP4 결과 칸과 따로) */
+function setNow(text) {
+  ui.now = text;
+  const el = $('#vk-now');
+  if (el) el.textContent = text;
+}
+
+function highlight(i) {
+  document.querySelectorAll('.vk-list li.now').forEach((li) => li.classList.remove('now'));
+  const li = document.querySelector(`.vk-list li[data-vk-i="${i}"]`);
+  if (li) {
+    li.classList.add('now');
+    li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+}
+
+/* ---------------- 모두 듣기 ---------------- */
+const seqAudio = new Audio();
+seqAudio.preload = 'auto';
+
+function sleep(ms, ctl) {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    ctl.wake = () => {
+      clearTimeout(t);
+      resolve();
+    };
+  });
+}
+
+function speakDevice(text, tl, ctl) {
+  return new Promise((resolve) => {
+    if (!('speechSynthesis' in window)) return resolve();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = tl;
+    u.rate = tl === 'ko' ? 1 : 0.85;
+    u.onend = u.onerror = () => resolve();
+    ctl.wake = () => {
+      speechSynthesis.cancel();
+      resolve();
+    };
+    speechSynthesis.speak(u);
+  });
+}
+
+/** 음성 파일(Google)로 재생, 실패하면 기기 음성 */
+function playClip(text, tl, ctl) {
+  return new Promise((resolve) => {
+    if (navigator.onLine === false) return speakDevice(text, tl, ctl).then(resolve);
+    let done = false;
+    const finish = (fallback) => {
+      if (done) return;
+      done = true;
+      seqAudio.onended = seqAudio.onerror = null;
+      if (fallback && !ctl.stopped) speakDevice(text, tl, ctl).then(resolve);
+      else resolve();
+    };
+    seqAudio.onended = () => finish(false);
+    seqAudio.onerror = () => finish(true);
+    ctl.wake = () => {
+      seqAudio.pause();
+      finish(false);
+    };
+    seqAudio.src = svc.ttsUrl(text, tl);
+    const p = seqAudio.play();
+    if (p && p.catch) p.catch(() => finish(true));
+  });
+}
+
+async function playAll() {
+  if (ui.playing) return stopAll();
+  const items = listOf(data.active).items.slice();
+  if (!items.length) return;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback'; // 아이폰 무음 모드에서도 소리
+  } catch {
+    /* noop */
+  }
+  const ctl = { stopped: false, wake: null };
+  ui.playing = ctl;
+  ui.now = '';
+  renderPanel();
+  const steps = VA.plan(items, { withMeaning: data.withMeaning });
+  for (let i = 0; i < steps.length && !ctl.stopped; i++) {
+    const s = steps[i];
+    highlight(s.item);
+    setNow(`듣는 중 ${s.item + 1} / ${items.length}`);
+    if (s.tl === 'ko' && !s.text) continue;
+    await playClip(s.text, s.tl, ctl);
+    // 음성 파일 앞뒤에 원래 0.3초쯤 무음이 있어서 그만큼 빼고 기다림 (들리는 간격이 2초가 되게)
+    if (!ctl.stopped && s.gapAfter) await sleep(Math.max(0, s.gapAfter - 0.3) * 1000, ctl);
+  }
+  if (ui.playing === ctl) {
+    ui.playing = null;
+    ui.now = ctl.stopped ? '' : '다 들었어요.';
+    renderPanel();
+  }
+}
+
+function stopAll() {
+  const ctl = ui.playing;
+  if (!ctl) return;
+  ctl.stopped = true;
+  ui.playing = null;
+  ui.now = '';
+  seqAudio.pause();
+  try {
+    speechSynthesis.cancel();
+  } catch {
+    /* noop */
+  }
+  if (ctl.wake) ctl.wake();
+  renderPanel();
+}
+
+/** 뜻이 비어 있는 항목은 사전·번역에서 채움 */
+async function fillMissingMeanings(items) {
+  const need = [...new Set(items.filter((x) => !x.ko).map((x) => x.t))];
+  if (!need.length) return;
+  try {
+    const res = await svc.meanings(need.slice(0, 50));
+    for (const x of items) if (!x.ko && res.items[x.t] && res.items[x.t].text) x.ko = res.items[x.t].text;
+    save();
+  } catch {
+    /* 뜻 없이 진행 */
+  }
+}
+
+/* ---------------- MP4 만들기 ---------------- */
+function cancelExport() {
+  if (ui.exporting) ui.exporting.abort();
+}
+
+function clearFile() {
+  if (ui.url) URL.revokeObjectURL(ui.url);
+  ui.file = null;
+  ui.url = null;
+}
+
+async function exportFile() {
+  if (ui.exporting) return cancelExport();
+  const list = listOf(data.active);
+  if (!list.items.length) return;
+  if (navigator.onLine === false) return setStatus('MP4 를 만들려면 인터넷 연결이 필요해요.');
+  // 녹음 대안(iOS 옛 버전)이 막히지 않게 버튼을 누른 순간 오디오를 준비
+  let ctx = null;
+  try {
+    const C = window.AudioContext || window.webkitAudioContext;
+    ctx = C ? new C() : null;
+  } catch {
+    ctx = null;
+  }
+  clearFile();
+  const abort = new AbortController();
+  ui.exporting = abort;
+  ui.msg = '';
+  renderPanel();
+  const t0 = Date.now();
+  try {
+    if (data.withMeaning) {
+      setStatus('뜻 확인 중…');
+      await fillMissingMeanings(list.items);
+    }
+    const items = list.items.map((x) => ({ t: x.t, ko: x.ko }));
+    const { pcm, sampleRate, seconds } = await VA.render(items, {
+      relay: RELAY(),
+      withMeaning: data.withMeaning,
+      signal: abort.signal,
+      onProgress: (p) => setStatus(`음성 받는 중 ${p.done} / ${p.total}`),
+    });
+    const out = await VA.encode(pcm, sampleRate, {
+      ctx,
+      signal: abort.signal,
+      onProgress: (p) =>
+        setStatus(
+          p.phase === 'record'
+            ? `녹음 중 ${fmtTime(p.done)} / ${fmtTime(p.total)} (이 기기는 실제 길이만큼 걸려요)`
+            : `MP4 만드는 중 ${Math.round((p.done / p.total) * 100)}%`,
+        ),
+    });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const safeName = list.name.replace(/[\\/:*?"<>|]/g, '_');
+    ui.file = new File([out.blob], `${safeName}_${stamp}.${out.ext}`, { type: out.blob.type });
+    ui.url = URL.createObjectURL(ui.file);
+    ui.seconds = seconds;
+    ui.method = out.method;
+    console.log(JSON.stringify({ event: 'vocab-export', items: items.length, seconds: Math.round(seconds), method: out.method, ms: Date.now() - t0 }));
+  } catch (err) {
+    clearFile();
+    setStatus(err && err.name === 'AbortError' ? '취소했어요.' : `만들지 못했어요: ${esc((err && err.message) || err)}`);
+  } finally {
+    ui.exporting = null;
+    if (ctx && ctx.close) ctx.close().catch(() => {});
+    if (!$('#vocab').hidden) renderPanel();
+  }
+}
+
+function showFile() {
+  if (!ui.file) return;
+  const kb = Math.round(ui.file.size / 1024);
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [ui.file] }));
+  setStatus(`
+    <div class="vk-done">
+      <p><b>${esc(ui.file.name)}</b> · ${fmtTime(ui.seconds || 0)} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB'}${
+        ui.method === 'wav' ? '<br><span class="legend">이 브라우저는 MP4 만들기를 지원하지 않아 WAV 로 만들었어요.</span>' : ''
+      }</p>
+      <audio controls src="${ui.url}" preload="metadata"></audio>
+      <div class="vk-tools">
+        <a class="vk-btn primary" href="${ui.url}" download="${esc(ui.file.name)}">⬇ 내려받기</a>
+        ${canShare ? '<button type="button" class="vk-btn" data-vk="share">공유·파일에 저장</button>' : ''}
+      </div>
+    </div>`);
+}
+
+async function shareFile() {
+  if (!ui.file) return;
+  try {
+    await navigator.share({ files: [ui.file], title: ui.file.name });
+  } catch (err) {
+    if (err && err.name !== 'AbortError') note('공유하지 못했어요. 내려받기를 써 주세요.');
+  }
+}
+
+/* ---------------- 이벤트 ---------------- */
+function onPanelClick(e) {
+  const b = e.target.closest('button, input');
+  if (!b) return;
+  const list = listOf(data.active);
+  if (b.dataset.vkTab != null) {
+    stopAll();
+    cancelExport();
+    clearFile();
+    data.active = Number(b.dataset.vkTab);
+    ui.msg = '';
+    ui.now = '';
+    save();
+    return renderPanel();
+  }
+  if (b.dataset.vkQ) {
+    closePanel();
+    return window.search && window.search(b.dataset.vkQ);
+  }
+  if (b.dataset.vkSpeak != null) {
+    const x = list.items[Number(b.dataset.vkSpeak)];
+    return x && window.speak && window.speak(x.t);
+  }
+  if (b.dataset.vkUp != null) {
+    const i = Number(b.dataset.vkUp);
+    if (i > 0) [list.items[i - 1], list.items[i]] = [list.items[i], list.items[i - 1]];
+    save();
+    return renderPanel();
+  }
+  if (b.dataset.vkDel != null) {
+    list.items.splice(Number(b.dataset.vkDel), 1);
+    save();
+    return renderPanel();
+  }
+  const act = b.dataset.vk;
+  if (act === 'play') return playAll();
+  if (act === 'export') return exportFile();
+  if (act === 'share') return shareFile();
+  if (act === 'rename') {
+    const name = prompt('단어장 이름', list.name);
+    if (name && name.trim()) {
+      list.name = name.trim().slice(0, 20);
+      save();
+      renderPanel();
+    }
+    return;
+  }
+  if (act === 'clear') {
+    if (confirm(`${list.name}의 ${list.items.length}개를 모두 뺄까요?`)) {
+      list.items = [];
+      clearFile();
+      save();
+      renderPanel();
+    }
+  }
+}
+
+function init() {
+  if (!VA || !svc) return;
+  $('#vocab-open').addEventListener('click', openPanel);
+  $('#vocab-close').addEventListener('click', closePanel);
+  $('#vocab-scrim').addEventListener('click', closePanel);
+  $('#vocab').addEventListener('click', onPanelClick);
+  $('#vocab').addEventListener('change', (e) => {
+    if (e.target.dataset.vk === 'meaning') {
+      data.withMeaning = e.target.checked;
+      clearFile();
+      save();
+      renderPanel();
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if ($('#vocab-pop') && !e.target.closest('#vocab-pop, [data-act="vocab"]')) closePop();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if ($('#vocab-pop')) return closePop();
+    if (!$('#vocab').hidden) closePanel();
+  });
+  // 검색 결과가 그려질 때마다 ＋/✓ 표시 갱신
+  new MutationObserver(refreshButtons).observe($('#results'), { childList: true });
+  // 다른 탭에서 바꾸면 반영
+  window.addEventListener('storage', (e) => {
+    if (e.key === KEY) {
+      data = load();
+      refreshButtons();
+      updateBadge();
+      if (!$('#vocab').hidden) renderPanel();
+    }
+  });
+  updateBadge();
+  refreshButtons();
+}
+
+window.Vocab = { openPicker, openPanel, refreshButtons };
+init();
+})();

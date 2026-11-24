@@ -513,11 +513,11 @@ function status() {
   };
 }
 
-/** 브라우저에 중국어 음성이 없을 때 쓰는 발음 주소 */
-function ttsUrl(text) {
+/** 발음 음성 파일 주소 (Google 번역 음성). tl: 'zh-CN'(기본) 또는 'ko' — 단어장 '모두 듣기'는 한국어 뜻도 읽음 */
+function ttsUrl(text, tl = 'zh-CN') {
   return (
     'https://translate.googleapis.com/translate_tts?' +
-    new URLSearchParams({ client: 'gtx', ie: 'UTF-8', tl: 'zh-CN', q: String(text).slice(0, 60) })
+    new URLSearchParams({ client: 'gtx', ie: 'UTF-8', tl, q: [...String(text)].slice(0, 200).join('') })
   );
 }
 

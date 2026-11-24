@@ -27,6 +27,7 @@
         <small>병음으로 찾는 중국어 단어 · 한자 훈음 · 부수 · 획순</small>
       </span>
     </a>
+    <button type="button" class="vocab-open" id="vocab-open" aria-label="단어장 열기">📒 단어장 <span id="vocab-count" class="vocab-count" hidden></span></button>
   </header>
 
   <main>
@@ -78,6 +79,15 @@
     <div id="ocr-body" class="drawer-body"></div>
   </aside>
 
+  <div id="vocab-scrim" class="scrim" hidden></div>
+  <aside id="vocab" class="drawer" hidden aria-labelledby="vocab-title" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2 id="vocab-title">📒 단어장</h2>
+      <button type="button" class="icon-btn" id="vocab-close" aria-label="닫기">✕</button>
+    </div>
+    <div id="vocab-body" class="drawer-body"></div>
+  </aside>
+
   <footer class="foot">
     <p>
       데이터(가공해서 사용): <a href="https://www.mdbg.net/chinese/dictionary?page=cc-cedict" target="_blank" rel="noopener">CC-CEDICT</a> (CC BY-SA 4.0) ·
@@ -100,5 +110,7 @@
   <script src="lib/service.js" defer></script>
   <script src="app.js" defer></script>
   <script src="lib/ocr.js" defer></script>
+  <script src="lib/vocab-audio.js" defer></script>
+  <script src="lib/vocab.js" defer></script>
 </body>
 </html>
