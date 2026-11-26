@@ -790,7 +790,11 @@ main {
   border-bottom: 1px solid var(--line);
   border-radius: 8px;
 }
-.vk-list li::before { content: counter(vk); grid-area: n; color: var(--ink-3); font-size: .8rem; padding-top: 6px; }
+.vk-list li::before { content: none; }
+.vk-check { grid-area: n; width: 20px; height: 20px; margin: 6px 0 0; accent-color: var(--accent); cursor: pointer; }
+.vk-list li.off .vk-word, .vk-list li.off .vk-py, .vk-list li.off .vk-ko { opacity: .45; }
+.vk-sel { display: flex; align-items: center; gap: 12px; margin: 2px 0 4px; font-size: .88rem; color: var(--ink-2); }
+.vk-sel-n b { color: var(--accent); }
 .vk-list li.now { background: var(--accent-weak); }
 .vk-word { grid-area: w; justify-self: start; border: 0; background: none; padding: 0; cursor: pointer; font-size: 1.3rem; text-align: left; }
 .vk-word:hover { color: var(--accent); }

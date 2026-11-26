@@ -2,8 +2,9 @@
  * 단어장 — 이 기기(localStorage)에만 저장
  *  - 단어장은 사용자가 이름을 정해 만들고 지움 (1~20개)
  *  - 단어·문장·한자 카드의 ＋ 버튼으로 넣고 빼기 (메뉴에서 새 단어장을 바로 만들 수도 있음)
- *  - ▶ 모두 듣기: 중국어 → (0.6초) → 한국어 뜻 → (2초) → 다음 항목
- *  - ⬇ MP4 만들기: 같은 순서를 소리 파일 하나로 (lib/vocab-audio.js, 음성은 중계 서버 /tts 에서 받음)
+ *  - 항목마다 체크칸 (전체 선택·해제) — 듣기·MP4 는 체크한 항목만. 체크 상태도 저장
+ *  - ▶ 듣기: 중국어 → (0.6초) → 한국어 뜻 → (2초) → 다음 항목
+ *  - ⬇ MP4 저장: 같은 순서를 소리 파일 하나로, 이름은 병음_YYYYMMDD_HHMMSS.mp4 (lib/vocab-audio.js, 음성은 중계 서버 /tts 에서 받음)
  * app.js·lib/vocab-audio.js 다음에 불러옴.
  */
 (function () {
@@ -55,6 +56,15 @@ function save() {
   updateBadge();
 }
 const listOf = (i) => data.lists[i];
+/** 체크된 항목 (on 이 false 인 것만 빠짐 — 예전 데이터·새 항목은 체크된 상태) */
+const isOn = (x) => x.on !== false;
+const checkedOf = (list) => list.items.filter(isOn);
+
+/** MP4 파일 이름용 시각: YYYYMMDD_HHMMSS (이 기기 시각) */
+function fileStamp(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
 
 /** 이름 받기 (빈 값이면 null). 같은 이름이 있으면 뒤에 숫자를 붙임 */
 function askName(title, current, exceptIndex = -1) {
@@ -224,6 +234,7 @@ function renderPanel() {
   const a = data.active;
   const list = listOf(a);
   const busy = !!(ui.playing || ui.exporting);
+  const nOn = checkedOf(list).length;
   $('#vocab-body').innerHTML = `
     <div class="vk-tabs" role="tablist">${data.lists
       .map(
@@ -236,17 +247,27 @@ function renderPanel() {
         : ''
     }</div>
     <div class="vk-tools">
-      <button type="button" class="vk-btn primary" data-vk="play" ${list.items.length ? '' : 'disabled'}>${ui.playing ? '■ 멈추기' : '▶ 모두 듣기'}</button>
-      <button type="button" class="vk-btn" data-vk="export" ${list.items.length && !ui.playing ? '' : 'disabled'}>${ui.exporting ? '✕ 만들기 취소' : '⬇ MP4 만들기'}</button>
+      <button type="button" class="vk-btn primary" data-vk="play" ${nOn || ui.playing ? '' : 'disabled'}>${ui.playing ? '■ 멈추기' : `▶ 체크한 ${nOn}개 듣기`}</button>
+      <button type="button" class="vk-btn" data-vk="export" ${(nOn || ui.exporting) && !ui.playing ? '' : 'disabled'}>${ui.exporting ? '✕ 만들기 취소' : `⬇ ${nOn}개 MP4 저장`}</button>
       <label class="vk-opt"><input type="checkbox" data-vk="meaning" ${data.withMeaning ? 'checked' : ''} ${busy ? 'disabled' : ''}> 한국어 뜻도 읽기</label>
     </div>
+    ${
+      list.items.length
+        ? `<div class="vk-sel">
+      <span class="vk-sel-n">체크 <b>${nOn}</b> / ${list.items.length}</span>
+      <button type="button" class="vk-link" data-vk="all" ${busy || nOn === list.items.length ? 'disabled' : ''}>전체 선택</button>
+      <button type="button" class="vk-link" data-vk="none" ${busy || !nOn ? 'disabled' : ''}>전체 해제</button>
+    </div>`
+        : ''
+    }
     <div id="vk-now" class="vk-now" aria-live="polite"></div>
     <div id="vk-status" class="vk-status" aria-live="polite"></div>
     ${
       list.items.length
         ? `<ol class="vk-list">${list.items
             .map(
-              (x, i) => `<li data-vk-i="${i}">
+              (x, i) => `<li data-vk-i="${i}" class="${isOn(x) ? '' : 'off'}">
+          <input type="checkbox" class="vk-check" data-vk-check="${i}" ${isOn(x) ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="${esc(x.t)} 체크">
           <button type="button" class="vk-word" data-vk-q="${esc(x.t)}" title="검색하기"><span lang="zh-Hans">${esc(x.t)}</span></button>
           <span class="vk-py">${esc(x.py)}</span>
           <span class="vk-ko">${esc(x.ko || '')}</span>
@@ -349,7 +370,9 @@ function playClip(text, tl, ctl) {
 
 async function playAll() {
   if (ui.playing) return stopAll();
-  const items = listOf(data.active).items.slice();
+  const all = listOf(data.active).items;
+  const idx = all.map((x, i) => (isOn(x) ? i : -1)).filter((i) => i >= 0); // 체크된 항목의 원래 위치
+  const items = idx.map((i) => all[i]);
   if (!items.length) return;
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'playback'; // 아이폰 무음 모드에서도 소리
@@ -363,7 +386,7 @@ async function playAll() {
   const steps = VA.plan(items, { withMeaning: data.withMeaning });
   for (let i = 0; i < steps.length && !ctl.stopped; i++) {
     const s = steps[i];
-    highlight(s.item);
+    highlight(idx[s.item]);
     setNow(`듣는 중 ${s.item + 1} / ${items.length}`);
     if (s.tl === 'ko' && !s.text) continue;
     await playClip(s.text, s.tl, ctl);
@@ -420,7 +443,8 @@ function clearFile() {
 async function exportFile() {
   if (ui.exporting) return cancelExport();
   const list = listOf(data.active);
-  if (!list.items.length) return;
+  const chosen = checkedOf(list);
+  if (!chosen.length) return;
   if (navigator.onLine === false) return setStatus('MP4 를 만들려면 인터넷 연결이 필요해요.');
   // 녹음 대안(iOS 옛 버전)이 막히지 않게 버튼을 누른 순간 오디오를 준비
   let ctx = null;
@@ -439,9 +463,9 @@ async function exportFile() {
   try {
     if (data.withMeaning) {
       setStatus('뜻 확인 중…');
-      await fillMissingMeanings(list.items);
+      await fillMissingMeanings(chosen);
     }
-    const items = list.items.map((x) => ({ t: x.t, ko: x.ko }));
+    const items = chosen.map((x) => ({ t: x.t, ko: x.ko }));
     const { pcm, sampleRate, seconds } = await VA.render(items, {
       relay: RELAY(),
       withMeaning: data.withMeaning,
@@ -458,9 +482,7 @@ async function exportFile() {
             : `MP4 만드는 중 ${Math.round((p.done / p.total) * 100)}%`,
         ),
     });
-    const stamp = new Date().toISOString().slice(0, 10);
-    const safeName = list.name.replace(/[\\/:*?"<>|]/g, '_');
-    ui.file = new File([out.blob], `${safeName}_${stamp}.${out.ext}`, { type: out.blob.type });
+    ui.file = new File([out.blob], `병음_${fileStamp()}.${out.ext}`, { type: out.blob.type });
     ui.url = URL.createObjectURL(ui.file);
     ui.seconds = seconds;
     ui.method = out.method;
@@ -539,6 +561,11 @@ function onPanelClick(e) {
   if (act === 'play') return playAll();
   if (act === 'export') return exportFile();
   if (act === 'share') return shareFile();
+  if (act === 'all' || act === 'none') {
+    list.items.forEach((x) => (x.on = act === 'all'));
+    save();
+    return renderPanel();
+  }
   if (act === 'new') {
     if (createList() >= 0) {
       ui.msg = '';
@@ -584,6 +611,12 @@ function init() {
   $('#vocab-scrim').addEventListener('click', closePanel);
   $('#vocab').addEventListener('click', onPanelClick);
   $('#vocab').addEventListener('change', (e) => {
+    if (e.target.dataset.vkCheck != null) {
+      const x = listOf(data.active).items[Number(e.target.dataset.vkCheck)];
+      if (x) x.on = e.target.checked;
+      save();
+      return renderPanel();
+    }
     if (e.target.dataset.vk === 'meaning') {
       data.withMeaning = e.target.checked;
       clearFile();
