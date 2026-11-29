@@ -1,7 +1,7 @@
 /**
  * 병음 사전 — 사진 속 한자 AI 인식 중계 서버 (Cloudflare Worker)
  *
- *   브라우저(병음 사전) ──비밀번호──▶ 이 Worker ──API 키──▶ Claude (주) / Google Gemini (예비)
+ *   브라우저(병음 사전) ──비밀번호──▶ 이 Worker ──API 키──▶ Claude (Google Gemini 예비는 AI_PROVIDERS 로 켤 때만)
  *
  * API 키는 이 Worker 의 비밀값으로만 존재하고, 공개 사이트 코드에는 들어가지 않는다.
  * 아는 사람만 쓰도록 비밀번호를 확인하고, 하루 사용량(전체·사람별)에 상한을 둔다.
@@ -9,10 +9,10 @@
  *
  * 비밀값 (npx wrangler secret put …)
  *   ANTHROPIC_API_KEY Claude Console 에서 받은 키 (있으면 Claude 가 먼저 읽음)
- *   GEMINI_API_KEY    Google AI Studio 에서 받은 키 (Claude 가 바쁘거나 실패할 때 예비)
+ *   GEMINI_API_KEY    (선택) Google AI Studio 키 — AI_PROVIDERS 에 gemini 를 넣으면 Claude 가 실패할 때 예비로 읽음
  *   ACCESS_PASSWORDS  "이름:비밀번호,이름:비밀번호" (이름 없이 "비밀번호" 하나만 써도 됨)
  * 설정값 (wrangler.toml [vars])
- *   AI_PROVIDERS(시도 순서, 기본 "claude,gemini"), CLAUDE_MODEL(기본 claude-sonnet-5-5), CLAUDE_EFFORT(기본 low),
+ *   AI_PROVIDERS(시도 순서, 코드 기본 "claude,gemini" · wrangler.toml 에서는 "claude" 만), CLAUDE_MODEL(기본 claude-sonnet-5-5), CLAUDE_EFFORT(기본 low),
  *   CLAUDE_TIMEOUT_MS(기본 45초), ALLOWED_ORIGINS, DAILY_LIMIT_TOTAL, DAILY_LIMIT_PER_USER,
  *   GEMINI_MODEL(비우면 MODEL_PLAN 순서), MAX_IMAGE_BASE64, ATTEMPT_TIMEOUT_MS(Gemini 모델당 25초), TOTAL_BUDGET_MS(전체 55초)
  * 저장소 (wrangler.toml [[kv_namespaces]])

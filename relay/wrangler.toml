@@ -6,8 +6,10 @@ compatibility_date = "2025-09-01"
 workers_dev = true
 
 [vars]
-# AI 시도 순서 (키가 있는 것만 사용). Claude 가 바쁘거나 실패하면 Gemini 로
-AI_PROVIDERS = "claude,gemini"
+# AI 시도 순서 (키가 있는 것만 사용). 지금은 Claude 만 — 사진이 Google 로 가지 않게 Gemini 예비는 꺼 둠.
+# 다시 켜려면 "claude,gemini" (Claude 가 바쁘거나 실패하면 Gemini 가 이어서 읽음.
+# Gemini 무료 버전은 Google 이 입력을 서비스 개선에 쓸 수 있어 앱 안내 문구도 함께 바꿔야 함)
+AI_PROVIDERS = "claude"
 # Claude 모델 — 정확도: "claude-opus-5-5" / 균형(기본): "claude-sonnet-5-5" / 가장 저렴: "claude-haiku-5-5"
 CLAUDE_MODEL = "claude-sonnet-5-5"
 # 생각 깊이 (low/medium/high) — 글자 옮겨 적기는 low 로 충분하고 빠름

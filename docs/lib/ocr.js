@@ -136,7 +136,7 @@ function render(file) {
       <button type="button" class="search-btn ocr-go" id="ocr-go" title="무료 · 사진이 기기 밖으로 나가지 않아요">기본 읽기</button>
       ${
         relayUrl()
-          ? `<button type="button" class="search-btn ocr-go ocr-ai" id="ocr-ai" title="손글씨·어두운 사진도 더 잘 읽어요 · 고른 부분을 Claude(바쁠 땐 Google Gemini)로 보내요">✨ AI로 읽기</button>`
+          ? `<button type="button" class="search-btn ocr-go ocr-ai" id="ocr-ai" title="손글씨·어두운 사진도 더 잘 읽어요 · 고른 부분을 Claude AI로 보내요">✨ AI로 읽기</button>`
           : ''
       }
     </div>
@@ -233,7 +233,7 @@ function showResult(lines) {
     <button type="button" class="search-btn ocr-go" id="ocr-search">이 글자로 검색</button>`;
 }
 
-/* ---------- AI 인식 (중계 서버 → Gemini) ---------- */
+/* ---------- AI 인식 (중계 서버 → Claude) ---------- */
 function loadPass() {
   try {
     return localStorage.getItem(AI_PASS_KEY) || '';
@@ -277,9 +277,9 @@ function askPassword(message) {
   const box = $('#ocr-ai-box');
   box.innerHTML = `
     <div class="ocr-ai-form">
-      <p class="ocr-ai-note"><b>✨ AI로 읽기</b>는 고른 부분의 사진을 AI(<b>Claude</b>, 붐빌 때는 <b>Google Gemini</b>)로 보내 읽어요.
-        이 앱은 사진을 저장하지 않아요. 다만 Gemini 무료 버전으로 처리될 때는 Google이 서비스 개선에 사용할 수 있으니
-        개인정보가 담긴 사진은 보내지 마세요. 하루 사용 횟수에 한도가 있어요.</p>
+      <p class="ocr-ai-note"><b>✨ AI로 읽기</b>는 고른 부분의 사진을 AI(<b>Claude</b>)로 보내 읽어요.
+        이 앱은 사진을 저장하지 않아요. 그래도 개인정보가 담긴 사진은 보내지 마세요.
+        하루 사용 횟수에 한도가 있어요.</p>
       ${message ? `<p class="err">${esc(message)}</p>` : ''}
       <label class="ocr-ai-label">AI 사용 비밀번호
         <input type="password" id="ocr-ai-pass" autocomplete="off" placeholder="받은 비밀번호">
@@ -325,7 +325,7 @@ async function aiRecognize(passFromForm) {
       if ($('#ocr-ai-remember') && $('#ocr-ai-remember').checked) savePass(passFromForm);
       sessionPass = passFromForm;
     }
-    $('#ocr-ai-box').innerHTML = `<p class="legend ocr-ai-meta">✨ ${esc(data.model || 'Gemini')} · ${esc(usageText(data.usage))}
+    $('#ocr-ai-box').innerHTML = `<p class="legend ocr-ai-meta">✨ ${esc(data.model || 'AI')} · ${esc(usageText(data.usage))}
       · <button type="button" class="link-btn" id="ocr-ai-forget">비밀번호 지우기</button></p>`;
     const lines = cleanText(data.text);
     const took = ((performance.now() - t0) / 1000).toFixed(1);
