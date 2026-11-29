@@ -105,3 +105,97 @@ test('trimSilence cuts leading and trailing silence but keeps a 20ms margin', ()
   assert.equal(t.length, 300 + 2 * 20);
   assert.equal(VA.trimSilence(new Float32Array(50), sr).length, 0);
 });
+
+test('plan reads a sentence translation in full but shortens word meanings', () => {
+  const longKo = '요즘은 별로 안 바빠서, 퇴근 후 자주 헬스장에 가고, 주말에는 친구를 만나요';
+  const steps = VA.plan([
+    { t: '最近不太忙', ko: longKo, kind: 'sentence' },
+    { t: '喜欢', ko: '기뻐하다, 좋아하다, 마음에 들다, 사랑하다' },
+  ]);
+  assert.equal(steps.filter((s) => s.item === 0 && s.tl === 'ko').map((s) => s.text).join(''), longKo);
+  assert.equal(steps.find((s) => s.item === 1 && s.tl === 'ko').text, '기뻐하다, 좋아하다, 마음에 들다');
+});
+
+test('plan with twice reads Chinese two times before the meaning', () => {
+  const steps = VA.plan([{ t: '喜欢', ko: '좋아하다' }, { t: '朋友', ko: '친구' }], { twice: true, gap: 3 });
+  assert.deepEqual(
+    steps.map((s) => [s.item, s.part, s.text, s.gapAfter]),
+    [
+      [0, 'zh', '喜欢', 0.8],
+      [0, 'zh', '喜欢', 0.6],
+      [0, 'ko', '좋아하다', 3],
+      [1, 'zh', '朋友', 0.8],
+      [1, 'zh', '朋友', 0.6],
+      [1, 'ko', '친구', 0],
+    ],
+  );
+  assert.deepEqual(
+    VA.itemSteps({ t: '你好', ko: '안녕' }, { withMeaning: false }).map((s) => [s.part, s.gapAfter]),
+    [['zh', 0]],
+    'the last step of an item has no gap (the player adds the gap between items)',
+  );
+});
+
+test('timeStretch changes the length but keeps the pitch', () => {
+  const sr = 44100;
+  const sine = new Float32Array(sr).map((_, i) => Math.sin((2 * Math.PI * 220 * i) / sr) * 0.5);
+  // 가운데 부분의 영점 교차 수로 주파수 추정
+  const freq = (y) => {
+    const a = Math.floor(y.length * 0.2);
+    const b = Math.floor(y.length * 0.8);
+    let z = 0;
+    for (let i = a + 1; i < b; i++) if (y[i - 1] < 0 && y[i] >= 0) z++;
+    return z / ((b - a) / sr);
+  };
+  for (const rate of [0.6, 0.8, 1.2]) {
+    const y = VA.timeStretch(sine, rate, sr);
+    assert.ok(Math.abs(y.length - sr / rate) <= 1, `length for ${rate}`);
+    assert.ok(Math.abs(freq(y) - 220) < 220 * 0.03, `pitch kept at ${rate}: ${freq(y)}`);
+  }
+  assert.equal(VA.timeStretch(sine, 1, sr), sine, 'rate 1 returns the same samples');
+});
+
+test('silenceWav makes a short silent WAV', async () => {
+  const buf = new Uint8Array(await VA.silenceWav(0.5).arrayBuffer());
+  assert.equal(buf.length, 44 + 4000 * 2);
+  assert.ok(buf.subarray(44).every((b) => b === 0));
+});
+
+test('muxMp4 writes a video + audio MP4 with sync samples and correct chunk offsets', () => {
+  const avcC = new Uint8Array([1, 0x42, 0, 0x1f, 0xff, 0xe1, 0, 0]);
+  const video = {
+    width: 720,
+    height: 1280,
+    avcC,
+    frames: [
+      { data: new Uint8Array([11, 12]), duration: 250, key: true },
+      { data: new Uint8Array([13]), duration: 250, key: false },
+      { data: new Uint8Array([14, 15, 16]), duration: 500, key: true },
+    ],
+  };
+  const audio = { frames: [new Uint8Array([1, 2]), new Uint8Array([3])], sampleRate: 44100, channels: 1 };
+  const mp4 = VA.muxMp4({ audio, video });
+  const list = boxes(mp4);
+  const dv = new DataView(mp4.buffer);
+  assert.equal(list.filter((b) => b.type === 'trak').length, 2, 'two tracks');
+  const ftyp = list.find((b) => b.type === 'ftyp');
+  assert.equal(String.fromCharCode(...mp4.subarray(ftyp.start + 8, ftyp.start + 12)), 'isom');
+  const hdlrs = list.filter((b) => b.type === 'hdlr').map((h) => String.fromCharCode(...mp4.subarray(h.start + 16, h.start + 20)));
+  assert.deepEqual(hdlrs, ['vide', 'soun']);
+  const stss = list.find((b) => b.type === 'stss');
+  assert.equal(dv.getUint32(stss.start + 12), 2, 'two key frames');
+  assert.deepEqual([dv.getUint32(stss.start + 16), dv.getUint32(stss.start + 20)], [1, 3]);
+  const stts = list.filter((b) => b.type === 'stts')[0];
+  assert.equal(dv.getUint32(stts.start + 12), 2, 'durations run-length encoded: 2×250 then 1×500');
+  const mdat = list.find((b) => b.type === 'mdat');
+  const [vco, aco] = list.filter((b) => b.type === 'stco').map((b) => dv.getUint32(b.start + 16));
+  assert.equal(vco, mdat.start + 8, 'video data starts the mdat payload');
+  assert.deepEqual([...mp4.subarray(vco, vco + 6)], [11, 12, 13, 14, 15, 16]);
+  assert.deepEqual([...mp4.subarray(aco, aco + 3)], [1, 2, 3], 'audio follows the video data');
+  const tkhd = list.find((b) => b.type === 'tkhd');
+  assert.equal(dv.getUint32(tkhd.start + 84) / 65536, 720);
+  assert.equal(dv.getUint32(tkhd.start + 88) / 65536, 1280);
+  const mvhd = list.find((b) => b.type === 'mvhd');
+  assert.equal(dv.getUint32(mvhd.start + 24), 1000, 'movie lasts as long as the longer track (1000 ms video)');
+  assert.ok(Buffer.from(mp4).toString('hex').includes(Buffer.from(avcC).toString('hex')), 'avcC copied');
+});

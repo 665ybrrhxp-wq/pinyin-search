@@ -352,7 +352,7 @@ async function aiRecognize(passFromForm) {
 }
 
 function searchText(text) {
-  const q = String(text || '').replace(/\s+/g, '').slice(0, 80);
+  const q = String(text || '').replace(/\s+/g, '').slice(0, 400);
   if (!q) return;
   closeSheet();
   if (typeof window.search === 'function') window.search(q);

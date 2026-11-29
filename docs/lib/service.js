@@ -371,9 +371,18 @@ async function paginate(payload, groups, offset, limit) {
 /** 문장 결과 (병음 문장·한자 문장 공통): 문장 카드 + 단어별 카드 (단어마다 문맥 속 발음 하나) */
 async function sentenceResult(q, sent, warnings, offset, limit) {
   const marked = (w) => {
+    if (w.punct) return []; // 문장부호·숫자는 병음 없음
     if (w.id != null) return dict.entry(w.id).syl.map((s) => ({ t: s.marked, tone: s.isSyl ? s.tone || 5 : 5 }));
     const r = (dict.charInfo(w.word) || {}).readings || []; // 사전에 없는 글자
     return [{ t: r[0] ? r[0].t : '?', tone: r[0] ? r[0].tone : 5 }];
+  };
+  // 읽는 법이 여러 개인 단어: 문장에서 고른 읽기 말고 다른 읽기(성조 부호 병음)
+  // (성씨·지명과 "used in 得瑟" 같은 한 단어 전용 읽기는 빼고 실제로 쓰는 읽기만)
+  const otherReadings = (w) => {
+    if (w.punct || w.id == null) return null;
+    const cur = dict.entry(w.id).numbered;
+    const out = dict.usableReadings(w.word).filter((r) => r.numbered !== cur).map((r) => r.marked);
+    return out.length ? out.slice(0, 4) : null;
   };
   const groups = [];
   const seen = new Set();
@@ -389,7 +398,9 @@ async function sentenceResult(q, sent, warnings, offset, limit) {
       warnings,
       sentence: {
         hanzi: sent.hanzi,
-        words: sent.words.map((w) => ({ word: w.word, syllables: marked(w) })),
+        words: sent.words.map((w) =>
+          w.punct ? { word: w.word, syllables: [], punct: true } : { word: w.word, syllables: marked(w), alts: otherReadings(w) },
+        ),
         korean: (await kv.get('ko:' + sent.hanzi, 180 * DAY)) || null,
       },
     },
@@ -399,9 +410,20 @@ async function sentenceResult(q, sent, warnings, offset, limit) {
   );
 }
 
-async function search(q, { offset = 0, limit = 20 } = {}) {
+const MAX_QUERY = 400; // 검색어 최대 글자 수 (긴 문장은 구절로 나눠 처리)
+const LONG_PINYIN = 70; // 이보다 길거나 문장부호로 구절이 나뉘면 문장으로 처리
+
+/** 검색 — 너무 긴 검색어는 앞부분만 찾고 그렇다고 알려 줌 */
+async function search(q, opts = {}) {
+  const chars = [...String(q || '').trim()];
+  const r = await searchInner(chars.slice(0, MAX_QUERY).join(''), opts);
+  if (chars.length > MAX_QUERY && !opts.offset) r.warnings = [...(r.warnings || []), `검색어가 길어서 앞의 ${MAX_QUERY}자만 찾았어요`];
+  return r;
+}
+
+async function searchInner(q, { offset = 0, limit = 20 } = {}) {
   await init();
-  q = String(q || '').trim().slice(0, 80);
+  q = [...String(q || '').trim()].slice(0, MAX_QUERY).join('');
   if (!q) return { mode: 'pinyin', total: 0, offset: 0, groups: [] };
 
   if (HAN_RE.test(q)) {
@@ -410,24 +432,13 @@ async function search(q, { offset = 0, limit = 20 } = {}) {
     if (han.length >= 2 && !dict.exactIds(han.join('')).length) {
       const sent = dict.segmentHanzi(q);
       if (sent) {
-        // 읽는 법이 여러 개인 단어만 골라 알려 줌 (한자만으로는 문맥 속 발음을 확정할 수 없음)
-        const ambiguous = [
-          ...new Set(
-            sent.words
-              .filter((w) => w.id != null)
-              .filter((w) => {
-                const readings = new Set(
-                  dict.exactIds(w.word).map((id) => dict.entry(id)).filter((e) => !e.variantOnly).map((e) => e.numbered),
-                );
-                return readings.size > 1;
-              })
-              .map((w) => w.word),
-          ),
-        ];
+        // 읽는 법이 여러 개인 단어만 골라 알려 줌 (앞뒤 문맥으로 고르지만 한자만으로는 확정할 수 없음)
+        const ambiguous = [...new Set(sent.words.filter((w) => w.id != null && dict.usableReadings(w.word).length > 1).map((w) => w.word))];
         const warnings = ambiguous.length
-          ? [`발음이 여러 개인 단어(${ambiguous.join(', ')})는 문맥에 맞지 않는 발음이 나올 수 있어요`]
+          ? [`발음이 여러 개인 단어(${ambiguous.join(', ')})는 문맥에 맞지 않는 발음이 나올 수 있어요. 단어를 누르면 다른 읽기도 보여요.`]
           : [];
-        return sentenceResult(q, sent, warnings, offset, limit);
+        // 화면·번역·발음은 문장부호를 살린 문장(text/parts)으로
+        return sentenceResult(q, { hanzi: sent.text, words: sent.parts }, warnings, offset, limit);
       }
     }
     const payload = { mode: 'hanzi', query: q };
@@ -448,6 +459,33 @@ async function search(q, { offset = 0, limit = 20 } = {}) {
       ? []
       : [online() ? '한국어 → 중국어 번역을 불러오지 못했어요' : '한국어로 찾기는 인터넷 연결이 필요해요'];
     return paginate({ mode: 'korean', query: q, translations, warnings }, dict.buildGroups(ids, { imeRank: rank }), offset, limit);
+  }
+
+  // 긴 병음 문장 (문장부호로 구절이 나뉘거나 아주 긺) → 구절마다 입력기 변환을 받아 나눈 뒤 합침
+  const clauses = dict.clausesFor(q);
+  if (clauses.length > 1 || [...q].length > LONG_PINYIN) {
+    const imeTops = await Promise.all(
+      clauses.map(async (c) => {
+        const p = parseQuery(c.text);
+        const w = p.imeText ? await imeCandidates(p.imeText) : [];
+        return w[0] && [...w[0]].length >= 2 ? w[0] : null;
+      }),
+    );
+    const sent = dict.searchSentenceClauses(clauses, imeTops);
+    if (sent) {
+      const warnings = [];
+      // 두 음절 이상으로 나뉜 구절만 입력기 변환과 비교 (sent.clauses 는 clauses 와 같은 순서)
+      const multi = sent.clauses
+        .map((c, i) => (c.ok && (parseQuery(c.text).segmentations[0] || []).length >= 2 ? i : -1))
+        .filter((i) => i >= 0);
+      if (multi.some((i) => !imeTops[i])) {
+        warnings.push('사전만으로 나눈 부분이 있어요. 한자가 맞는지 확인해 주세요.');
+      } else if (multi.some((i) => !sent.clauses[i].usedIme)) {
+        warnings.push('한자 변환 결과와 단어 나눔이 다른 부분이 있어요');
+      }
+      if (sent.clauses.some((c) => !c.ok)) warnings.push('알아볼 수 없는 병음이 있어 일부를 건너뛰었어요');
+      return sentenceResult(q, sent, warnings, offset, limit);
+    }
   }
 
   const parsed = parseQuery(q);

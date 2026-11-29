@@ -2,11 +2,12 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>병음 사전 · TSC</title>
   <meta name="description" content="병음으로 중국어 단어를 찾고, 한자별 훈음·부수·획순을 보는 학습용 사전">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#c2410c">
+  <meta name="theme-color" content="#f5f0e6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1a1714" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -27,18 +28,9 @@
         <small>병음으로 찾는 중국어 단어 · 한자 훈음 · 부수 · 획순</small>
       </span>
     </a>
-    <button type="button" class="vocab-open" id="vocab-open" aria-label="단어장 열기">📒 단어장 <span id="vocab-count" class="vocab-count" hidden></span></button>
   </header>
 
   <main>
-    <form id="search-form" class="search" role="search" autocomplete="off">
-      <input id="q" name="q" type="search" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="search"
-             placeholder="병음·한자·한국어로 검색 (예: xi huan)"
-             aria-label="병음·한자·한국어 검색어">
-      <button type="button" class="cam-btn" id="ocr-btn" aria-label="사진에서 한자 찾기" title="사진에서 한자 찾기">📷</button>
-      <button type="submit" class="search-btn">검색</button>
-      <input type="file" id="ocr-file" accept="image/*" hidden>
-    </form>
 
     <div class="chips-row" id="examples">
       <span class="row-label">예시</span>
@@ -60,6 +52,31 @@
     <section id="results" class="results"></section>
     <div class="more-wrap"><button type="button" id="more" class="more" hidden>결과 더 보기</button></div>
   </main>
+
+  <div class="dock" id="dock">
+    <div class="dock-inner">
+      <form id="search-form" class="search" role="search" autocomplete="off">
+        <div class="search-field">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+          <input id="q" name="q" type="search" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="search"
+                 placeholder="병음·한자·한국어로 검색 (예: xi huan)"
+                 aria-label="병음·한자·한국어 검색어">
+          <button type="button" class="cam-btn" id="ocr-btn" aria-label="사진에서 한자 찾기" title="사진에서 한자 찾기">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+          </button>
+        </div>
+        <button type="submit" class="search-btn">검색</button>
+        <input type="file" id="ocr-file" accept="image/*" hidden>
+      </form>
+      <div class="dock-row">
+        <button type="button" class="dock-link" id="vocab-open" aria-label="단어장 열기">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"></path><path d="M5 17a3 3 0 0 1 3-3h10"></path></svg>
+          단어장 <span id="vocab-count" class="vocab-count" hidden></span>
+        </button>
+        <span class="dock-hint">/ 키로 검색창</span>
+      </div>
+    </div>
+  </div>
 
   <div id="scrim" class="scrim" hidden></div>
   <aside id="drawer" class="drawer" hidden aria-labelledby="drawer-title" role="dialog" aria-modal="true">
@@ -86,6 +103,16 @@
       <button type="button" class="icon-btn" id="vocab-close" aria-label="닫기">✕</button>
     </div>
     <div id="vocab-body" class="drawer-body"></div>
+    <input type="file" id="vocab-import" accept="application/json,.json" hidden>
+  </aside>
+
+  <div id="shadow-scrim" class="scrim sh-scrim" hidden></div>
+  <aside id="shadow" class="drawer sh-drawer" hidden aria-labelledby="shadow-title" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2 id="shadow-title">🎙 따라 말하기</h2>
+      <button type="button" class="icon-btn" id="shadow-close" aria-label="닫기">✕</button>
+    </div>
+    <div id="shadow-body" class="drawer-body"></div>
   </aside>
 
   <footer class="foot">
@@ -111,6 +138,10 @@
   <script src="app.js" defer></script>
   <script src="lib/ocr.js" defer></script>
   <script src="lib/vocab-audio.js" defer></script>
+  <script src="lib/vocab-store.js" defer></script>
+  <script src="lib/vocab-video.js" defer></script>
   <script src="lib/vocab.js" defer></script>
+  <script src="lib/pitch.js" defer></script>
+  <script src="lib/shadow.js" defer></script>
 </body>
 </html>

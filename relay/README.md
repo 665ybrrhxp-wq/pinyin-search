@@ -108,7 +108,8 @@ wrangler 4.167 은 폴더 경로에 한글(예: `중국어 TSC`)이 있으면 `U
 
 | 하고 싶은 것 | 방법 |
 |---|---|
-| 비밀번호 추가·삭제 | `npx wrangler secret put ACCESS_PASSWORDS` 로 전체 목록을 다시 입력 |
+| 사람마다 비밀번호 새로 만들기 | `node scripts/set-passwords.mjs 나 민수 지영` — 이름마다 무작위 비밀번호(약 59비트)를 만들어 **터미널에만** 보여 주고, 확인(y)하면 `wrangler secret put` 으로 바로 저장 (파일·명령 기록에 남지 않음). 지금 있는 목록을 통째로 바꾸므로 예전 비밀번호는 더 이상 안 됨. 하루 한도는 이름별로 따로 셈 |
+| 비밀번호 추가·삭제 (직접) | `npx wrangler secret put ACCESS_PASSWORDS` 로 전체 목록(`이름:비밀번호,…`)을 다시 입력 |
 | 하루 상한 변경 | `wrangler.toml` 의 `DAILY_LIMIT_*` 수정 → `npx wrangler deploy` |
 | Gemini 모델 고정 | `GEMINI_MODEL = "gemini-…"` 입력 → deploy (비워 두면 `src/index.js` 의 `MODEL_PLAN` 순서) |
 | Claude 모델·깊이 | `CLAUDE_MODEL`, `CLAUDE_EFFORT` 수정 → deploy |

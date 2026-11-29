@@ -16,6 +16,67 @@ const { parseCedictPinyin, parseQuery } = PinyinLib;
 const HAN_RE = /[\u3400-\u9fff\uf900-\ufaff\u{20000}-\u{3134f}]/u;
 const HANGUL_RE = /[\uac00-\ud7a3\u3131-\u318e]/;
 
+/* ---------- 긴 문장 나누기 ---------- */
+// 문장부호 → 중국어 전각 부호 (결과 문장에 그대로 살림)
+const PUNCT_ZH = { ',': '，', '.': '。', '!': '！', '?': '？', ';': '；', ':': '：', '，': '，', '。': '。', '！': '！', '？': '？', '；': '；', '：': '：', '、': '、', '…': '…' };
+const CLAUSE_RE = /([^,，.。!！?？;；:：、…]+)([,，.。!！?？;；:：、…]*)/g;
+const CLAUSE_MAX = 78; // 한 조각의 최대 글자 수 (병음 분절 한도 80자 안, 조각마다 따로 분절)
+// 이 말 바로 뒤의 得 + 동사는 děi(해야 한다)로 읽음: 주어(대명사)·부사 (我得走了, 还得再努力)
+const DEI_AFTER = new Set(['我', '你', '您', '他', '她', '它', '咱', '我们', '你们', '他们', '她们', '咱们', '大家', '谁', '自己', '这', '那', '还', '也', '就', '都', '又', '才', '可', '总', '一定', '还是', '就是', '必须']);
+
+/** 띄어쓰기 없는 긴 병음을 음절 경계 근처(모음 뒤 자음 앞)에서 자름 */
+function hardSplit(run, max) {
+  const out = [];
+  let rest = run;
+  while (rest.length > max) {
+    let cut = max;
+    for (let k = max; k > max - 20 && k > 1; k--) {
+      if (/[aeiouv]/i.test(rest[k - 1]) && /[bpmfdtlgkhjqxzcsryw]/i.test(rest[k])) {
+        cut = k;
+        break;
+      }
+    }
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut);
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/**
+ * 긴 입력을 구절로 나눔: 문장부호에서 끊고, 그래도 길면 띄어쓰기에서 다시 끊음.
+ * joins(앞 음절, 뒤 음절) 가 true 면(두 음절이 한 단어: yi qi → 一起) 그 사이에서는 자르지 않고 한 칸 앞에서 자름.
+ * 반환: [{ text, punct }] — punct 는 그 구절 뒤의 전각 부호('' 가능)
+ */
+function splitClauses(text, { max = CLAUSE_MAX, joins = null } = {}) {
+  const out = [];
+  for (const m of String(text || '').matchAll(CLAUSE_RE)) {
+    const body = m[1].replace(/\s+/g, ' ').trim();
+    const punct = [...m[2]].map((c) => PUNCT_ZH[c] || '').join('').slice(0, 2);
+    if (!body) {
+      if (out.length && punct) out[out.length - 1].punct += punct;
+      continue;
+    }
+    const toks = [];
+    for (const tok of body.split(' ')) toks.push(...(tok.length > max ? hardSplit(tok, max) : [tok]));
+    const pieces = [];
+    let cur = [];
+    const len = (arr) => arr.join(' ').length;
+    for (const tok of toks) {
+      if (cur.length && len([...cur, tok]) > max) {
+        // 마지막 음절과 다음 음절이 한 단어면 마지막 음절을 다음 조각으로 넘김
+        let carry = [];
+        if (joins && cur.length > 1 && joins(cur[cur.length - 1], tok)) carry = [cur.pop()];
+        pieces.push(cur.join(' '));
+        cur = [...carry, tok];
+      } else cur.push(tok);
+    }
+    if (cur.length) pieces.push(cur.join(' '));
+    pieces.forEach((pc, i) => out.push({ text: pc, punct: i === pieces.length - 1 ? punct : '' }));
+  }
+  return out;
+}
+
 const IDS_ARITY = {
   '⿰': 2, '⿱': 2, '⿲': 3, '⿳': 3, '⿴': 2, '⿵': 2, '⿶': 2, '⿷': 2, '⿸': 2, '⿹': 2, '⿺': 2, '⿻': 2,
 };
@@ -385,23 +446,142 @@ class Dictionary {
       const picks = [];
       for (let k = n; k > 0; k = dp[k].prev) picks.unshift({ id: dp[k].pick, start: dp[k].prev, len: dp[k].len });
       const avg = dp[n].score / n;
-      if (!best || avg > best.avg) best = { avg, picks };
+      if (!best || avg > best.avg) best = { avg, picks, seg };
     }
     if (!best) return null;
-    const words = best.picks.map((p) => ({ word: this.entry(p.id).simp, id: p.id, start: p.start, len: p.len }));
+    let words = best.picks.map((p) => ({ word: this.entry(p.id).simp, id: p.id, start: p.start, len: p.len }));
+    // 성조 없이 친 음절(ba·de)은 문맥으로 발음을 다시 고름 — 사용자가 친 음절·성조와 맞는 항목 안에서만
+    const seg = best.seg;
+    words = this.contextReadings(words, (i, id) => {
+      const part = seg.slice(words[i].start, words[i].start + words[i].len);
+      if (!(this.byKey.get(part.map((s) => s.base).join(' ')) || []).includes(id)) return false;
+      const syls = this.entry(id).syl.filter((s) => s.isSyl);
+      return part.every((s, k) => !s.tone || (syls[k] && (syls[k].tone || 5) === s.tone));
+    });
     return { hanzi: words.map((w) => w.word).join(''), words };
+  }
+
+  /** 문장 속 단어에 쓸 만한 읽기 (이형자·고유명사·"used in 得瑟" 같은 한 단어 전용 읽기 제외), 사전 순서대로 */
+  usableReadings(word) {
+    const out = [];
+    const seen = new Set();
+    for (const id of this.exactIds(word)) {
+      const e = this.entry(id);
+      if (e.variantOnly || e.proper || /^used in\b/i.test(e.defs[0] || '') || seen.has(e.numbered)) continue;
+      seen.add(e.numbered);
+      out.push({ id, numbered: e.numbered, marked: e.syl.map((s) => s.marked).join('') });
+    }
+    return out;
+  }
+
+  /**
+   * 문맥으로 발음 다시 고르기 (한 글자 단어만, 같은 글자의 다른 사전 항목으로 바꿈)
+   * - 구절 끝 어기조사: 吧 ba · 啊 a · 呀 ya · 啦 la · 嘛 ma … (경성이면서 'particle' 인 항목)
+   * - 得: 뒤가 了 → dé(얻다), 주어·부사(我·还·也…) 뒤 + 뒤에 말이 이어짐 → děi(해야 한다), 그 밖에 앞말 뒤 → de(구조조사)
+   * words: [{ word, id, punct? }] (문장부호가 끼어 있으면 구절 끝으로 봄), allowed(i, id): 바꿔도 되는 항목인지
+   * 규칙일 뿐이라 틀릴 수 있음 → 화면에서 다른 읽기를 함께 보여 줌
+   */
+  contextReadings(words, allowed = () => true) {
+    const solid = (w) => !!w && !w.punct;
+    const neutral = (e) => e.syl.filter((s) => s.isSyl).every((s) => (s.tone || 5) === 5);
+    return words.map((w, i) => {
+      if (!solid(w) || w.id == null || [...w.word].length !== 1) return w;
+      const ids = this.exactIds(w.word).filter((id) => {
+        const e = this.entry(id);
+        return !e.variantOnly && !e.proper && allowed(i, id);
+      });
+      if (ids.length < 2) return w;
+      const prev = words[i - 1];
+      const next = words[i + 1];
+      let prefs = [];
+      if (w.word === '得') {
+        if (solid(next) && next.word[0] === '了') prefs = [(e) => e.numbered === 'de2'];
+        else if (solid(prev) && solid(next) && DEI_AFTER.has(prev.word)) prefs = [(e) => e.numbered === 'dei3', (e) => e.numbered === 'de5'];
+        else if (solid(prev)) prefs = [(e) => e.numbered === 'de5'];
+      } else if (!solid(next)) {
+        prefs = [(e) => neutral(e) && e.defs.some((d) => /particle/i.test(d))];
+      }
+      for (const want of prefs) {
+        const hit = ids.find((id) => want(this.entry(id)));
+        if (hit != null) return hit === w.id ? w : { ...w, id: hit };
+      }
+      return w;
+    });
+  }
+
+  /**
+   * 긴 병음 문장(여러 구절) → 구절마다 searchSentence 로 나눈 뒤 문장부호를 살려 합침.
+   * clauses: splitClauses() 결과, imeTops: 구절별 입력기 변환(없으면 null)
+   * 반환: { hanzi, words:[{ word, id, punct? }], clauses:[{ text, hanzi, usedIme, ok }] } | null
+   */
+  /** 사전을 보며 구절 나누기: 두 음절이 사전에 있는 한 단어면 그 사이에서는 자르지 않음 */
+  clausesFor(text) {
+    const key = (t) => pinyinKey(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+    return splitClauses(text, { joins: (a, b) => this.byKey.has(`${key(a)} ${key(b)}`) });
+  }
+
+  searchSentenceClauses(clauses, imeTops = []) {
+    const words = [];
+    const info = [];
+    clauses.forEach((c, i) => {
+      const n = (parseQuery(c.text).segmentations[0] || []).length;
+      let part = null;
+      if (n >= 2) part = this.searchSentence(c.text, { imeSentence: imeTops[i] || null });
+      else if (n === 1) {
+        const g = this.searchPinyin(c.text).groups[0];
+        if (g) part = { hanzi: g.word, words: [{ word: g.word, id: g.ids[0] }] };
+      }
+      if (part) words.push(...part.words.map((w) => ({ word: w.word, id: w.id })));
+      info.push({ text: c.text, hanzi: part ? part.hanzi : '', usedIme: !!(part && imeTops[i] && part.hanzi === imeTops[i]), ok: !!part });
+      if (c.punct && words.length) words.push({ word: c.punct, id: null, punct: true });
+    });
+    if (!words.some((w) => !w.punct)) return null;
+    return { hanzi: words.map((w) => w.word).join(''), words, clauses: info };
   }
 
   /**
    * 한자 문장 → 단어 나누기 (예: 我觉得我还得再努力 → 我 / 觉得 / 我 / 还 / 得 / 再 / 努力)
-   * 병음 문장과 같은 방식(단어 빈도의 로그 합이 최대인 조합). 한자가 아닌 문자(문장부호 등)는 건너뜀.
+   * 병음 문장과 같은 방식(단어 빈도의 로그 합이 최대인 조합). 한자가 아닌 문자는 단어 나눔에서 빼되,
+   * 문장부호·숫자는 parts/text 에 제자리로 남겨 화면·번역·발음에 씀.
    * 발음은 한자만으로는 정할 수 없으니 그 단어의 주된 발음을 고름 → 다음자(得 děi 등)는 틀릴 수 있음.
-   * 반환: { hanzi, words:[{ word, id|null }] } | null — 사전에 없는 글자는 id null
+   * 반환: { hanzi, words:[{ word, id|null }], text, parts:[{ word, id, punct? }] } | null — 사전에 없는 글자는 id null
    */
   segmentHanzi(text) {
-    const chars = [...String(text)].filter((c) => HAN_RE.test(c));
+    const all = [...String(text)];
+    if (all.filter((c) => HAN_RE.test(c)).length < 2) return null;
+    // 한자가 이어진 덩어리마다 따로 나눔 → 문장부호·숫자·띄어쓰기를 넘어 한 단어로 묶지 않음 (北京，大学 ≠ 北京大学)
+    const parts = [];
+    let run = [];
+    let raw = '';
+    const flushRaw = () => {
+      if (raw) parts.push({ word: raw, id: null, punct: true });
+      raw = '';
+    };
+    const flushRun = () => {
+      if (run.length) parts.push(...this.segmentHanRun(run));
+      run = [];
+    };
+    for (const ch of all) {
+      if (HAN_RE.test(ch)) {
+        flushRaw();
+        run.push(ch);
+      } else {
+        flushRun();
+        if (/\s/.test(ch)) flushRaw();
+        else raw += PUNCT_ZH[ch] || ch;
+      }
+    }
+    flushRun();
+    flushRaw();
+    // 한자만으로는 발음이 안 정해지니 앞뒤 단어·문장부호를 보고 다시 고름 (我们走吧 → ba, 还得 → děi)
+    const ctx = this.contextReadings(parts);
+    const ctxWords = ctx.filter((w) => !w.punct);
+    return { hanzi: ctxWords.map((w) => w.word).join(''), words: ctxWords, text: ctx.map((w) => w.word).join(''), parts: ctx };
+  }
+
+  /** 한자만 이어진 한 덩어리 → 사전 단어로 나눔 (단어 빈도의 로그 합이 최대인 조합). 반환 [{ word, id|null }] */
+  segmentHanRun(chars) {
     const n = chars.length;
-    if (n < 2) return null;
     const dp = new Array(n + 1).fill(null);
     dp[0] = { score: 0 };
     for (let i = 0; i < n; i++) {
@@ -432,7 +612,7 @@ class Dictionary {
       const p = dp[k];
       words.unshift({ word: p.pick != null ? this.entry(p.pick).simp : p.word, id: p.pick });
     }
-    return { hanzi: words.map((w) => w.word).join(''), words };
+    return words;
   }
 
   /** 한자 검색: 정확히 일치 → 포함 단어 */
@@ -708,5 +888,5 @@ function idsPosition(ids, form) {
   }
 }
 
-return { Dictionary, HAN_RE, HANGUL_RE, idsPosition, toneOfMarked, pinyinKey };
+return { Dictionary, HAN_RE, HANGUL_RE, idsPosition, toneOfMarked, pinyinKey, splitClauses };
 });

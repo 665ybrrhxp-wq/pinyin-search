@@ -77,24 +77,42 @@ if ('speechSynthesis' in window) {
 const ttsAudio = new Audio();
 ttsAudio.preload = 'auto';
 
+let speakChain = 0; // 긴 문장을 나눠 이어 읽을 때의 순번 (새로 누르면 이전 이어 읽기는 멈춤)
+
+/** 발음 듣기. 음성 파일은 한 번에 200자까지라, 긴 문장은 문장부호 단위로 나눠 이어서 읽음 */
 function speak(text) {
   if (!text) return;
+  const my = ++speakChain;
+  const parts = window.VocabAudio ? window.VocabAudio.splitText(text, 100) : [String(text)];
+  if (parts.length <= 1 || navigator.onLine === false) return speakOne(text); // 기기 음성은 긴 문장도 한 번에 읽음
+  let i = 0;
+  // 한 조각이 끝나면(음성 파일이든 기기 음성이든) 다음 조각 — 새로 누르면 순번이 바뀌어 멈춤
+  const next = () => {
+    if (my !== speakChain || i >= parts.length) return;
+    speakOne(parts[i++], next);
+  };
+  next();
+}
+
+/** 한 조각 읽기. onDone: 다 읽었을 때 (이어 읽기용) */
+function speakOne(text, onDone) {
   try {
     if (navigator.audioSession) navigator.audioSession.type = 'playback'; // Safari 16.4+: 무음 모드에서도 재생
   } catch {
     /* noop */
   }
-  if (navigator.onLine === false) return speakWithDevice(text);
+  if (navigator.onLine === false) return speakWithDevice(text, onDone);
   let settled = false;
   const fallback = () => {
     if (settled) return;
     settled = true;
     cleanup();
-    speakWithDevice(text);
+    speakWithDevice(text, onDone);
   };
   const ok = () => {
     settled = true;
     cleanup();
+    if (onDone) ttsAudio.addEventListener('ended', onDone, { once: true });
   };
   const timer = setTimeout(fallback, 4000);
   function cleanup() {
@@ -114,14 +132,16 @@ function speak(text) {
   }
 }
 
-function speakWithDevice(text) {
+function speakWithDevice(text, onDone) {
   if (!('speechSynthesis' in window)) return toast('이 기기에서는 발음을 들을 수 없어요');
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'zh-CN'; // 음성 목록을 못 받아도 lang 만으로 기기의 중국어 음성을 고름
   if (zhVoice) u.voice = zhVoice;
   u.rate = 0.8;
+  u.onend = () => onDone && onDone();
   u.onerror = (e) => {
-    if (e.error !== 'canceled' && e.error !== 'interrupted') toast('발음이 나오지 않아요. 무음 모드와 음량을 확인해 주세요');
+    if (e.error === 'canceled' || e.error === 'interrupted') return; // 새로 누른 소리 때문에 끊김 → 이어 읽기도 멈춤
+    toast('발음이 나오지 않아요. 무음 모드와 음량을 확인해 주세요');
   };
   if (speechSynthesis.speaking || speechSynthesis.pending) {
     speechSynthesis.cancel();
@@ -227,6 +247,10 @@ async function search(q, { push = true, offset = 0, record = push } = {}) {
       if (!data.sentence.korean) queueMeanings([data.sentence.hanzi]);
     }
     for (const g of data.groups) results.appendChild(groupCard(g));
+    if (offset === 0 && data.sentence) {
+      const first = data.sentence.words.findIndex((w) => w.alts);
+      if (first >= 0) renderBench(results.querySelector('.card.sentence'), first);
+    }
     state.offset = offset + data.groups.length;
     state.total = data.total;
     more.hidden = state.offset >= data.total;
@@ -333,6 +357,8 @@ function groupCard(g) {
         }${sensesHTML(r.defs)}</span></li>`,
     )
     .join('')}</ul>`;
+  // 따라 말하기는 머리의 아이콘이 많아지지 않게 이 줄에 둠
+  metaBits.push('<button type="button" class="en-toggle" data-act="shadow">🎙 따라 말하기</button>');
   const readingsHTML = `<div class="meta-row">${metaBits.join('<span class="sense-sep">·</span>')}</div>${enHTML}`;
 
   const ko = g.korean;
@@ -414,31 +440,98 @@ function charCard(info) {
 function sentenceCard(s) {
   const card = document.createElement('article');
   card.className = 'card sentence';
+  card._sent = s; // 단어를 누르면 아래 작업대에 풀이를 보여 줄 때 씀
   card.dataset.word = s.hanzi;
-  card.dataset.py = s.words.map((w) => pinyinText(w.syllables).replace(/ /g, '')).join(' ');
+  // 문장부호·숫자(punct)는 병음 없이 그대로 보여 줌
+  card.dataset.py = s.words.map((w) => (w.punct ? w.word : pinyinText(w.syllables).replace(/ /g, ''))).join(' ');
   card.dataset.en = '';
+  let segHTML = '';
+  let needSep = false;
+  for (const [i, w] of s.words.entries()) {
+    if (w.punct) {
+      segHTML += `<span class="seg-punct" lang="zh-Hans">${esc(w.word)}</span>`;
+      needSep = false;
+      continue;
+    }
+    if (needSep) segHTML += '<span class="seg-sep">/</span>';
+    segHTML += `<button type="button" class="seg-chip${w.alts ? ' multi' : ''}" data-pick="${i}" aria-pressed="false" title="${esc(w.word)} 풀이 보기">
+          <span class="w" lang="zh-Hans">${esc(w.word)}</span><span class="p">${pinyinHTML(w.syllables)}</span></button>`;
+    needSep = true;
+  }
   card.innerHTML = `
     <div class="card-head">
       <div class="actions">
         <button type="button" class="icon-btn" data-act="speak" aria-label="문장 발음 듣기" title="문장 발음 듣기">🔊</button>
+        <button type="button" class="icon-btn" data-act="shadow" aria-label="따라 말하기" title="따라 말하기 (녹음해서 비교)">🎙</button>
         <button type="button" class="icon-btn" data-act="copy" aria-label="복사" title="'문장 (병음): 뜻' 형식으로 복사">⧉</button>
         <button type="button" class="icon-btn vocab-btn" data-act="vocab" aria-label="단어장에 넣기" title="단어장에 넣기">＋</button>
       </div>
       <p class="headline"><span class="word" lang="zh-Hans">${esc(s.hanzi)}</span></p>
     </div>
     <p class="sent-py">${s.words
-      .map((w) => `<span class="sent-w">${pinyinHTML(w.syllables).replace(/> </g, '><')}</span>`)
+      .map((w) =>
+        w.punct
+          ? `<span class="sent-p">${esc(w.word)}</span>`
+          : `<span class="sent-w">${pinyinHTML(w.syllables).replace(/> </g, '><')}</span>`,
+      )
       .join(' ')}</p>
     <p class="headline"><span class="ko ${s.korean ? '' : 'pending'}" data-ko>${s.korean ? esc(s.korean.text) : '번역 불러오는 중…'}</span></p>
     <p class="ko-alts" data-alts hidden></p>
-    <div class="seg">${s.words
-      .map(
-        (w) => `<button type="button" class="seg-chip" data-jump="${esc(w.word)}" title="${esc(w.word)} 풀이로 이동">
-          <span class="w" lang="zh-Hans">${esc(w.word)}</span><span class="p">${pinyinHTML(w.syllables)}</span></button>`,
-      )
-      .join('<span class="seg-sep">/</span>')}</div>`;
+    <div class="seg">${segHTML}</div>
+    <p class="bench-hint" data-bench-hint>단어를 누르면 여기에 풀이가 나와요</p>
+    <div class="bench" data-bench hidden></div>`;
   if (s.korean) fillMeaning(card, s.korean);
   return card;
+}
+
+/**
+ * 문장 작업대: 문장 속 단어를 누르면 문장은 그대로 두고 바로 아래에 그 단어 풀이를 보여 줌
+ * (뜻·품사·글자 칩은 아래 단어 카드에서 가져오고, 없으면 뜻만 따로 불러옴)
+ */
+function renderBench(card, idx) {
+  const s = card && card._sent;
+  const w = s && s.words[idx];
+  if (!w || w.punct) return;
+  card.querySelectorAll('.seg-chip').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.pick) === idx)));
+  const src = document.querySelector(`.card:not(.sentence):not(.bench)[data-word="${CSS.escape(w.word)}"]`);
+  const ko = (src && src.dataset.ko) || '';
+  const en = (src && src.dataset.en) || ''; // 문장 결과의 단어 카드는 이 문장에서 고른 읽기 하나뿐 → 그 읽기의 영어 풀이
+  const pos = src && src.querySelector('.pos-tag') ? src.querySelector('.pos-tag').textContent : '';
+  const chars = src && src.querySelector('.chars') ? src.querySelector('.chars').innerHTML : '';
+  const py = pinyinText(w.syllables);
+  const bench = card.querySelector('[data-bench]');
+  bench.className = 'card bench';
+  bench.dataset.word = w.word;
+  bench.dataset.py = py;
+  bench.dataset.ko = ko;
+  bench.dataset.en = en;
+  bench.innerHTML = `
+    <div class="bench-head">
+      <span class="bench-w${[...w.word].length >= 3 ? ' long' : ''}" lang="zh-Hans">${esc(w.word)}</span>
+      <div class="bench-info">
+        <span class="bench-py">${pinyinHTML(w.syllables)}</span>
+        <span class="bench-ko">${pos ? `<span class="pos-tag">${esc(pos)}</span>` : ''}<span class="ko ${ko ? '' : 'pending'}" data-ko>${ko ? esc(ko) : '뜻 불러오는 중…'}</span></span>
+      </div>
+    </div>
+    <p class="ko-alts" data-alts hidden></p>
+    ${
+      w.alts
+        ? `<p class="bench-warn">읽는 법이 여러 개예요. 이 문장에서는 <b>${esc(py)}</b>${en ? ` <span class="bench-gloss" lang="en">(${esc(en)})</span>` : ''} · 다른 읽기: ${w.alts.map(esc).join(', ')}</p>`
+        : ''
+    }
+    ${chars ? `<div class="chars">${chars}</div>` : ''}
+    <div class="bench-acts">
+      <button type="button" class="vk-btn" data-act="speak">🔊 듣기</button>
+      <button type="button" class="vk-btn" data-act="shadow">🎙 따라 말하기</button>
+      <button type="button" class="vk-btn" data-open-char="${esc([...w.word][0])}">✎ 획순</button>
+      <button type="button" class="icon-btn vocab-btn" data-act="vocab" aria-label="단어장에 넣기" title="단어장에 넣기">＋</button>
+      ${src ? `<button type="button" class="vk-link" data-jump="${esc(w.word)}">단어 카드로 ↓</button>` : ''}
+    </div>`;
+  bench.hidden = false;
+  const hint = card.querySelector('[data-bench-hint]');
+  if (hint) hint.hidden = true;
+  if (!ko) queueMeanings([w.word]);
+  if (window.Vocab) window.Vocab.refreshButtons();
 }
 
 /* ================= 한국어 뜻 (비동기) ================= */
@@ -768,12 +861,32 @@ function registerServiceWorker() {
   navigator.serviceWorker.register('sw.js').catch((err) => console.warn('서비스 워커 등록 실패:', err));
 }
 
+/* ================= 아래쪽 검색대 ================= */
+/**
+ * 아이폰 사파리는 키보드가 열려도 화면 아래 고정 요소를 키보드 위로 올려 주지 않음 →
+ * visualViewport 로 키보드 높이를 재서 검색대를 그만큼 올림 (안드로이드는 interactive-widget 으로 자동)
+ */
+function keepDockAboveKeyboard() {
+  const vv = window.visualViewport;
+  const dock = $('#dock');
+  if (!vv || !dock) return;
+  const fit = () => {
+    const off = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    dock.style.transform = off > 1 ? `translateY(${-off}px)` : '';
+  };
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+}
+
 /* ================= 이벤트 ================= */
 function init() {
   $('#search-form').addEventListener('submit', (e) => {
     e.preventDefault();
     search($('#q').value);
+    // 휴대폰은 검색 뒤 키보드를 닫아 결과가 보이게
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) $('#q').blur();
   });
+  keepDockAboveKeyboard();
 
   document.addEventListener('click', (e) => {
     const t = e.target.closest('button, [data-q]');
@@ -796,8 +909,16 @@ function init() {
       state.lastChip = t;
       return openChar(t.dataset.openChar);
     }
+    if (t.dataset.pick != null && t.closest('.card.sentence')) {
+      const sc = t.closest('.card.sentence');
+      renderBench(sc, Number(t.dataset.pick));
+      // 풀이가 화면 밖(아래 검색대 뒤)이면 보이는 만큼만 스크롤 — 문장은 되도록 화면에 남김
+      const bench = sc.querySelector('[data-bench]');
+      if (bench && !bench.hidden) bench.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      return;
+    }
     if (t.dataset.jump) {
-      const target = document.querySelector(`.card:not(.sentence)[data-word="${CSS.escape(t.dataset.jump)}"]`);
+      const target = document.querySelector(`.card:not(.sentence):not(.bench)[data-word="${CSS.escape(t.dataset.jump)}"]`);
       if (target) {
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
         target.classList.remove('flash');
@@ -810,6 +931,7 @@ function init() {
     if (t.dataset.stroke) return strokeAction(t.dataset.stroke);
     const card = t.closest('.card');
     if (card && t.dataset.act === 'speak') return speak(card.dataset.word);
+    if (card && t.dataset.act === 'shadow') return window.Shadow && window.Shadow.open(card.dataset.word, card.dataset.py);
     if (card && t.dataset.act === 'vocab') return window.Vocab && window.Vocab.openPicker(card, t);
     if (card && t.dataset.act === 'en') {
       const box = card.querySelector('.en-box');

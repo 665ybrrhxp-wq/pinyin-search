@@ -446,4 +446,98 @@ describe('hanzi sentence segmentation', () => {
   test('single character gives no sentence', () => {
     assert.equal(d.segmentHanzi('学'), null);
   });
+
+  const readings = (ws) =>
+    ws
+      .filter((w) => !w.punct)
+      .map((w) => `${w.word}/${d.entry(w.id).numbered}`)
+      .join(' ');
+
+  test('context picks the reading of 得 and sentence-final particles from hanzi alone', () => {
+    assert.equal(readings(d.segmentHanzi('我觉得我还得再努力。').parts), '我/wo3 觉得/jue2de5 我/wo3 还/hai2 得/dei3 再/zai4 努力/nu3li4');
+    assert.equal(readings(d.segmentHanzi('他跑得快').parts), '他/ta1 跑/pao3 得/de5 快/kuai4');
+    assert.equal(readings(d.segmentHanzi('他得了冠军').parts), '他/ta1 得/de2 了/le5 冠军/guan4jun1');
+    assert.equal(readings(d.segmentHanzi('我们走吧，好不好？').parts), '我们/wo3men5 走/zou3 吧/ba5 好不好/hao3bu5hao3');
+    assert.match(readings(d.segmentHanzi('吧台在哪儿').parts), /^吧\/ba1 /, 'mid-sentence 吧 keeps its own reading');
+  });
+
+  test('toneless pinyin gets the same context readings, typed tones are kept', () => {
+    const py = (q, ime) => readings(d.searchSentence(q, { imeSentence: ime }).words);
+    assert.equal(py('wo men zou ba', '我们走吧'), '我们/wo3men5 走/zou3 吧/ba5');
+    assert.equal(py('ta pao de kuai', '他跑得快'), '他/ta1 跑/pao3 得/de5 快/kuai4');
+    assert.equal(py('wo men zou ba1', '我们走吧'), '我们/wo3men5 走/zou3 吧/ba1');
+  });
+
+  test('punctuation is a word boundary: the sentence text is never rearranged', () => {
+    const s = d.segmentHanzi('我在北京，大学工作');
+    assert.equal(s.text, '我在北京，大学工作');
+    assert.deepEqual(s.parts.map((w) => w.word), ['我', '在', '北京', '，', '大学', '工作']);
+    assert.equal(d.segmentHanzi('我喜，欢你').text, '我喜，欢你');
+  });
+
+  test('usableReadings skips surname and single-word-only readings', () => {
+    assert.deepEqual(d.usableReadings('还').map((r) => r.marked), ['hái', 'huán']);
+    assert.deepEqual(d.usableReadings('得').map((r) => r.marked), ['dé', 'de', 'děi']);
+  });
+});
+
+describe('long sentences (clauses)', () => {
+  const { loadDictionary } = require('../scripts/node-dict');
+  const { splitClauses } = require('../docs/lib/dict');
+  let d;
+  before(() => {
+    d = loadDictionary();
+  });
+
+  test('splitClauses breaks at punctuation and converts it to full-width', () => {
+    assert.deepEqual(splitClauses('ni hao, wo jiao xiao ming. ni ne?'), [
+      { text: 'ni hao', punct: '，' },
+      { text: 'wo jiao xiao ming', punct: '。' },
+      { text: 'ni ne', punct: '？' },
+    ]);
+  });
+
+  test('splitClauses splits long clauses at spaces, each piece at most 78 chars', () => {
+    const q = 'zui jin gong zuo te bie mang zhou mo ye dei jia ban suo yi mei you shi jian he peng you jian mian';
+    const parts = splitClauses(q);
+    assert.ok(parts.length >= 2);
+    for (const p of parts) assert.ok(p.text.length <= 78, p.text);
+    assert.equal(parts.map((p) => p.text).join(' '), q);
+  });
+
+  test('a sentence longer than 80 characters is no longer cut off', () => {
+    const q = 'wo mei tian zao shang qi dian qi chuang, ran hou qu gong si shang ban, xia ban yi hou chang chang qu jian shen fang';
+    assert.ok(q.length > 80);
+    const s = d.searchSentenceClauses(splitClauses(q), []);
+    assert.ok(s.hanzi.endsWith('下班以后常常去健身房'), s.hanzi);
+    assert.ok(s.hanzi.includes('，然后去公司上班，'), s.hanzi);
+    assert.equal(s.words.filter((w) => w.punct).map((w) => w.word).join(''), '，，');
+  });
+
+  test('clausesFor never splits between two syllables that form one word (yi qi → 一起)', () => {
+    const text = Array(25).fill('ma').join(' ') + ' yi qi qu pa shan';
+    const plain = splitClauses(text);
+    assert.ok(plain[1].text.startsWith('qi'), 'without the dictionary the cut lands inside 一起');
+    const smart = d.clausesFor(text);
+    assert.ok(smart[1].text.startsWith('yi qi'), smart.map((c) => c.text).join(' | '));
+    assert.equal(smart.map((c) => c.text).join(' '), text);
+  });
+
+  test('IME results per clause are used when they match', () => {
+    const clauses = splitClauses('wo jue de, wo hai dei zai nu li');
+    const s = d.searchSentenceClauses(clauses, ['我觉得', '我还得再努力']);
+    assert.equal(s.hanzi, '我觉得，我还得再努力');
+    assert.deepEqual(s.clauses.map((c) => c.usedIme), [true, true]);
+  });
+
+  test('one-syllable clauses still produce a word', () => {
+    assert.equal(d.searchSentenceClauses(splitClauses('ni hao. hao!'), []).hanzi, '你好。好！');
+  });
+
+  test('hanzi sentences keep punctuation and digits in text/parts but not in words', () => {
+    const s = d.segmentHanzi('我每天早上7点起床，然后去公司上班。');
+    assert.equal(s.text, '我每天早上7点起床，然后去公司上班。');
+    assert.equal(s.words.map((w) => w.word).join(' '), '我 每天 早上 点 起床 然后 去 公司 上班');
+    assert.deepEqual(s.parts.filter((w) => w.punct).map((w) => w.word), ['7', '，', '。']);
+  });
 });
