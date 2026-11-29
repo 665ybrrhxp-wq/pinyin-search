@@ -285,7 +285,7 @@
     await encoder.flush();
     encoder.close();
     if (failure) throw failure;
-    if (!frames.length) throw new Error('AAC 인코딩 결과가 비어 있어요');
+    if (!frames.length) throw new Error('음성 파일을 만들지 못했어요');
     return new Blob([muxAacMp4(frames, { sampleRate, channels: 1, asc })], { type: 'audio/mp4' });
   }
 
@@ -306,7 +306,7 @@
         if (signal && signal.aborted) reject(new DOMException('취소했어요', 'AbortError'));
         else resolve(new Blob(parts, { type: mimeType.split(';')[0] }));
       };
-      rec.onerror = (e) => reject(e.error || new Error('녹음 실패'));
+      rec.onerror = (e) => reject(e.error || new Error('녹음하지 못했어요'));
       const t0 = ctx.currentTime;
       const seconds = pcm.length / sampleRate;
       const timer = setInterval(() => onProgress && onProgress({ done: ctx.currentTime - t0, total: seconds, phase: 'record' }), 500);

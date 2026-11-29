@@ -101,7 +101,7 @@ function createList() {
 function deleteList(i) {
   const list = listOf(i);
   const msg = list.items.length
-    ? `'${list.name}' 단어장과 안의 ${list.items.length}개를 모두 지울까요? 되돌릴 수 없어요.`
+    ? `'${list.name}' 단어장과 저장한 항목 ${list.items.length}개를 모두 지울까요? 되돌릴 수 없어요.`
     : `'${list.name}' 단어장을 지울까요?`;
   if (!confirm(msg)) return false;
   data.lists.splice(i, 1);
@@ -129,12 +129,12 @@ function toggle(i, card) {
   const list = listOf(i);
   if (has(i, t)) {
     list.items = list.items.filter((x) => x.t !== t);
-    note(`${list.name}에서 뺐어요: ${t}`);
+    note(`'${list.name}'에서 뺐어요: ${t}`);
   } else {
-    if (list.items.length >= MAX_ITEMS) return note(`${list.name}이 가득 찼어요 (${MAX_ITEMS}개)`);
+    if (list.items.length >= MAX_ITEMS) return note(`'${list.name}' 단어장이 가득 찼어요 (${MAX_ITEMS}개)`);
     const item = itemFromCard(card);
     list.items.push(item);
-    note(`${list.name}에 넣었어요: ${t}`);
+    note(`'${list.name}'에 넣었어요: ${t}`);
     // 뜻이 아직 안 왔으면 조금 뒤에 다시 채움
     if (!item.ko) setTimeout(() => { if (card.dataset.ko) { item.ko = card.dataset.ko; save(); } }, 4000);
   }
@@ -147,7 +147,7 @@ function refreshButtons() {
     const where = data.lists.filter((l) => l.items.some((x) => x.t === t)).map((l) => l.name);
     btn.classList.toggle('on', where.length > 0);
     btn.textContent = where.length ? '✓' : '＋';
-    btn.title = where.length ? `${where.join(', ')}에 있음 — 눌러서 바꾸기` : '단어장에 넣기';
+    btn.title = where.length ? `${where.join(', ')}에 있어요 — 눌러서 넣거나 빼기` : '단어장에 넣기';
   });
 }
 
@@ -171,7 +171,7 @@ function openPicker(card, btn) {
           `<button type="button" role="menuitemcheckbox" aria-checked="${has(i, t)}" data-vp="${i}"><span class="vp-check">${has(i, t) ? '✓' : ''}</span>${esc(l.name)} <span class="vp-n">${l.items.length}</span></button>`,
       )
       .join('') +
-    (data.lists.length < MAX_LISTS ? `<button type="button" class="vp-new" data-vp-new>＋ 새 단어장 만들어 넣기</button>` : '') +
+    (data.lists.length < MAX_LISTS ? `<button type="button" class="vp-new" data-vp-new>＋ 새 단어장에 넣기</button>` : '') +
     `<button type="button" class="vp-open" data-vp-open>📒 단어장 열기</button>`;
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();
@@ -247,14 +247,14 @@ function renderPanel() {
         : ''
     }</div>
     <div class="vk-tools">
-      <button type="button" class="vk-btn primary" data-vk="play" ${nOn || ui.playing ? '' : 'disabled'}>${ui.playing ? '■ 멈추기' : `▶ 체크한 ${nOn}개 듣기`}</button>
-      <button type="button" class="vk-btn" data-vk="export" ${(nOn || ui.exporting) && !ui.playing ? '' : 'disabled'}>${ui.exporting ? '✕ 만들기 취소' : `⬇ ${nOn}개 MP4 저장`}</button>
-      <label class="vk-opt"><input type="checkbox" data-vk="meaning" ${data.withMeaning ? 'checked' : ''} ${busy ? 'disabled' : ''}> 한국어 뜻도 읽기</label>
+      <button type="button" class="vk-btn primary" data-vk="play" ${nOn || ui.playing ? '' : 'disabled'}>${ui.playing ? '■ 멈추기' : `▶ 선택한 ${nOn}개 듣기`}</button>
+      <button type="button" class="vk-btn" data-vk="export" ${(nOn || ui.exporting) && !ui.playing ? '' : 'disabled'}>${ui.exporting ? '✕ 취소' : `⬇ ${nOn}개 MP4 만들기`}</button>
+      <label class="vk-opt"><input type="checkbox" data-vk="meaning" ${data.withMeaning ? 'checked' : ''} ${busy ? 'disabled' : ''}> 한국어 뜻도 듣기</label>
     </div>
     ${
       list.items.length
         ? `<div class="vk-sel">
-      <span class="vk-sel-n">체크 <b>${nOn}</b> / ${list.items.length}</span>
+      <span class="vk-sel-n">선택 <b>${nOn}</b> / ${list.items.length}</span>
       <button type="button" class="vk-link" data-vk="all" ${busy || nOn === list.items.length ? 'disabled' : ''}>전체 선택</button>
       <button type="button" class="vk-link" data-vk="none" ${busy || !nOn ? 'disabled' : ''}>전체 해제</button>
     </div>`
@@ -267,7 +267,7 @@ function renderPanel() {
         ? `<ol class="vk-list">${list.items
             .map(
               (x, i) => `<li data-vk-i="${i}" class="${isOn(x) ? '' : 'off'}">
-          <input type="checkbox" class="vk-check" data-vk-check="${i}" ${isOn(x) ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="${esc(x.t)} 체크">
+          <input type="checkbox" class="vk-check" data-vk-check="${i}" ${isOn(x) ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="${esc(x.t)} 선택">
           <button type="button" class="vk-word" data-vk-q="${esc(x.t)}" title="검색하기"><span lang="zh-Hans">${esc(x.t)}</span></button>
           <span class="vk-py">${esc(x.py)}</span>
           <span class="vk-ko">${esc(x.ko || '')}</span>
@@ -286,7 +286,7 @@ function renderPanel() {
       ${list.items.length ? `<button type="button" class="vk-link" data-vk="clear" ${busy ? 'disabled' : ''}>비우기</button>` : ''}
       <button type="button" class="vk-link danger" data-vk="delete" ${busy ? 'disabled' : ''}>🗑 이 단어장 지우기</button>
       <span class="vk-count">단어장 ${data.lists.length} / ${MAX_LISTS}</span>
-      <p class="legend">단어장은 이 기기(브라우저)에만 저장돼요. MP4 는 음성을 인터넷에서 받아 이 기기에서 만들어요.</p>
+      <p class="legend">단어장은 이 기기의 브라우저에만 저장돼요. MP4는 인터넷에서 음성을 받아 이 기기에서 만들어요.</p>
     </div>`;
   if (ui.file) showFile();
   else if (ui.msg) setStatus(ui.msg);
@@ -445,7 +445,7 @@ async function exportFile() {
   const list = listOf(data.active);
   const chosen = checkedOf(list);
   if (!chosen.length) return;
-  if (navigator.onLine === false) return setStatus('MP4 를 만들려면 인터넷 연결이 필요해요.');
+  if (navigator.onLine === false) return setStatus('MP4를 만들려면 인터넷 연결이 필요해요.');
   // 녹음 대안(iOS 옛 버전)이 막히지 않게 버튼을 누른 순간 오디오를 준비
   let ctx = null;
   try {
@@ -478,7 +478,7 @@ async function exportFile() {
       onProgress: (p) =>
         setStatus(
           p.phase === 'record'
-            ? `녹음 중 ${fmtTime(p.done)} / ${fmtTime(p.total)} (이 기기는 실제 길이만큼 걸려요)`
+            ? `녹음 중 ${fmtTime(p.done)} / ${fmtTime(p.total)} (이 기기에서는 재생 시간만큼 걸려요)`
             : `MP4 만드는 중 ${Math.round((p.done / p.total) * 100)}%`,
         ),
     });
@@ -489,7 +489,7 @@ async function exportFile() {
     console.log(JSON.stringify({ event: 'vocab-export', items: items.length, seconds: Math.round(seconds), method: out.method, ms: Date.now() - t0 }));
   } catch (err) {
     clearFile();
-    setStatus(err && err.name === 'AbortError' ? '취소했어요.' : `만들지 못했어요: ${esc((err && err.message) || err)}`);
+    setStatus(err && err.name === 'AbortError' ? '취소했어요.' : `MP4를 만들지 못했어요. 잠시 뒤 다시 해 보세요. (${esc((err && err.message) || err)})`);
   } finally {
     ui.exporting = null;
     if (ctx && ctx.close) ctx.close().catch(() => {});
@@ -504,12 +504,12 @@ function showFile() {
   setStatus(`
     <div class="vk-done">
       <p><b>${esc(ui.file.name)}</b> · ${fmtTime(ui.seconds || 0)} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + 'MB' : kb + 'KB'}${
-        ui.method === 'wav' ? '<br><span class="legend">이 브라우저는 MP4 만들기를 지원하지 않아 WAV 로 만들었어요.</span>' : ''
+        ui.method === 'wav' ? '<br><span class="legend">이 브라우저에서는 MP4를 만들 수 없어 WAV 음성 파일로 만들었어요.</span>' : ''
       }</p>
       <audio controls src="${ui.url}" preload="metadata"></audio>
       <div class="vk-tools">
         <a class="vk-btn primary" href="${ui.url}" download="${esc(ui.file.name)}">⬇ 내려받기</a>
-        ${canShare ? '<button type="button" class="vk-btn" data-vk="share">공유·파일에 저장</button>' : ''}
+        ${canShare ? '<button type="button" class="vk-btn" data-vk="share">공유·파일로 저장</button>' : ''}
       </div>
     </div>`);
 }
@@ -519,7 +519,7 @@ async function shareFile() {
   try {
     await navigator.share({ files: [ui.file], title: ui.file.name });
   } catch (err) {
-    if (err && err.name !== 'AbortError') note('공유하지 못했어요. 내려받기를 써 주세요.');
+    if (err && err.name !== 'AbortError') note("공유하지 못했어요. '내려받기'를 눌러 주세요.");
   }
 }
 
@@ -595,7 +595,7 @@ function onPanelClick(e) {
     return;
   }
   if (act === 'clear') {
-    if (confirm(`${list.name}의 ${list.items.length}개를 모두 뺄까요?`)) {
+    if (confirm(`'${list.name}' 단어장의 항목 ${list.items.length}개를 모두 비울까요? 되돌릴 수 없어요.`)) {
       list.items = [];
       clearFile();
       save();

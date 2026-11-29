@@ -310,7 +310,7 @@ async function myMemoryMeaning(word) {
   try {
     const url = 'https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: word, langpair: 'zh-CN|ko' });
     const data = await net(() => fetchJSON(url, 7000));
-    if (data.quotaFinished) throw new Error('일일 할당량 소진');
+    if (data.quotaFinished) throw new Error('오늘 번역 한도를 다 썼어요');
     const text = String((data.responseData && data.responseData.translatedText) || '').trim();
     if (Number(data.responseStatus) !== 200 || !text || /MYMEMORY WARNING|INVALID/i.test(text)) {
       throw new Error(text || '응답 오류 ' + data.responseStatus);
@@ -425,7 +425,7 @@ async function search(q, { offset = 0, limit = 20 } = {}) {
           ),
         ];
         const warnings = ambiguous.length
-          ? [`읽는 법이 여러 개인 글자(${ambiguous.join(', ')})는 문맥과 다른 발음으로 나올 수 있어요`]
+          ? [`발음이 여러 개인 단어(${ambiguous.join(', ')})는 문맥에 맞지 않는 발음이 나올 수 있어요`]
           : [];
         return sentenceResult(q, sent, warnings, offset, limit);
       }
@@ -446,7 +446,7 @@ async function search(q, { offset = 0, limit = 20 } = {}) {
     });
     const warnings = translations.length
       ? []
-      : [online() ? '한국어 → 중국어 번역을 가져오지 못했어요' : '한국어로 찾기는 인터넷 연결이 필요해요'];
+      : [online() ? '한국어 → 중국어 번역을 불러오지 못했어요' : '한국어로 찾기는 인터넷 연결이 필요해요'];
     return paginate({ mode: 'korean', query: q, translations, warnings }, dict.buildGroups(ids, { imeRank: rank }), offset, limit);
   }
 
@@ -455,7 +455,7 @@ async function search(q, { offset = 0, limit = 20 } = {}) {
   const r = dict.searchPinyin(q, { imeWords });
   const warnings = [];
   if (!imeWords.length && parsed.imeText && (ime.lastError || !online())) {
-    warnings.push(online() ? '입력기 순위를 못 받아 사전 빈도순으로 정렬했어요' : '오프라인이라 사전 빈도순으로 정렬했어요');
+    warnings.push(online() ? '추천 순서를 불러오지 못해 자주 쓰는 순서로 보여 드려요' : '인터넷에 연결되지 않아 자주 쓰는 순서로 보여 드려요');
   }
 
   // 한 단어로 맞는 게 없고 음절이 2개 이상이면 문장으로 보고 단어별로 나눔
@@ -468,8 +468,8 @@ async function search(q, { offset = 0, limit = 20 } = {}) {
       if (!usedIme) {
         warnings.push(
           imeTop
-            ? `입력기 변환(${imeTop})과 다르게 나뉜 부분이 있어요`
-            : '입력기 변환 없이 사전으로만 나눠서 틀린 글자가 있을 수 있어요',
+            ? `한자 변환 결과(${imeTop})와 단어 나눔이 다른 부분이 있어요`
+            : '사전만으로 문장을 나눴어요. 한자가 맞는지 확인해 주세요.',
         );
       }
       return sentenceResult(q, sent, warnings, offset, limit);

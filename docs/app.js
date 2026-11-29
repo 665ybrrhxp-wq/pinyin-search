@@ -115,13 +115,13 @@ function speak(text) {
 }
 
 function speakWithDevice(text) {
-  if (!('speechSynthesis' in window)) return toast('이 기기에서는 발음을 재생할 수 없어요');
+  if (!('speechSynthesis' in window)) return toast('이 기기에서는 발음을 들을 수 없어요');
   const u = new SpeechSynthesisUtterance(text);
   u.lang = 'zh-CN'; // 음성 목록을 못 받아도 lang 만으로 기기의 중국어 음성을 고름
   if (zhVoice) u.voice = zhVoice;
   u.rate = 0.8;
   u.onerror = (e) => {
-    if (e.error !== 'canceled' && e.error !== 'interrupted') toast('발음을 재생할 수 없어요 (무음 모드·음량을 확인해 주세요)');
+    if (e.error !== 'canceled' && e.error !== 'interrupted') toast('발음이 나오지 않아요. 무음 모드와 음량을 확인해 주세요');
   };
   if (speechSynthesis.speaking || speechSynthesis.pending) {
     speechSynthesis.cancel();
@@ -136,7 +136,7 @@ async function copyText(text) {
     await navigator.clipboard.writeText(text);
     toast('복사했어요: ' + text);
   } catch {
-    toast('복사 실패');
+    toast('복사하지 못했어요');
   }
 }
 
@@ -239,7 +239,7 @@ async function search(q, { push = true, offset = 0, record = push } = {}) {
   } catch (err) {
     if (token !== state.token) return;
     if (offset === 0) results.innerHTML = '';
-    $('#status').innerHTML = `<span class="err">검색 실패: ${esc(err.message)}</span>`;
+    $('#status').innerHTML = `<span class="err">검색하지 못했어요: ${esc(err.message)}</span>`;
     more.disabled = false;
   }
 }
@@ -249,14 +249,14 @@ function renderStatus(data) {
   if (data.mode === 'pinyin') {
     if (data.interpretations?.length) {
       parts.push(
-        `<span class="interp">해석: ${data.interpretations
+        `<span class="interp">음절 나눔: ${data.interpretations
           .slice(0, 6)
           .map((s) => `<span class="pill">${esc(s)}</span>`)
           .join('')}</span>`,
       );
     }
     parts.push(`<span>결과 ${data.total}개</span>`);
-    if (data.toneRelaxed) parts.push(`<span class="warn">입력한 성조와 정확히 맞는 단어가 없어 성조를 무시한 결과예요</span>`);
+    if (data.toneRelaxed) parts.push(`<span class="warn">성조가 맞는 단어가 없어 성조 없이 찾은 결과예요</span>`);
   } else if (data.mode === 'sentence') {
     parts.push(`<span>문장으로 풀이 · 단어 ${data.total}개</span>`);
   } else if (data.mode === 'hanzi') {
@@ -298,7 +298,7 @@ function charChip(ch) {
   return `<button type="button" class="char-chip" data-char="${esc(ch.c)}" data-trad="${esc(ch.trad || '')}" title="${esc(ch.c)} 한자 정보 보기" aria-label="${esc(ch.c)} ${esc(ch.pinyin || '')} ${esc(hun)} — 한자 정보 보기">
     <span class="big" lang="zh-Hans">${esc(ch.c)}</span>
     <span class="meta">
-      <span class="l1"><span class="t${ch.tone || 5}">${esc(ch.pinyin || '')}</span> · ${esc(hun || '훈음 없음')}${tradNote}</span>
+      <span class="l1"><span class="t${ch.tone || 5}">${esc(ch.pinyin || '')}</span> · ${esc(hun || '훈음 정보 없음')}${tradNote}</span>
       <span class="l2">${rad ? `부수 ${esc(rad)}` : '부수 정보 없음'}${ch.strokes ? ` · ${ch.strokes}획` : ''}</span>
     </span>
   </button>`;
@@ -386,7 +386,7 @@ function charCard(info) {
         (op ? ` <span class="legend">${op}</span>` : ''),
     ]);
   }
-  if (info.etymology?.type) rows.push(['자원', esc(ETYM_KO[info.etymology.type] || info.etymology.type)]);
+  if (info.etymology?.type) rows.push(['글자 유래', esc(ETYM_KO[info.etymology.type] || info.etymology.type)]);
   card.innerHTML = `
     <div class="card-head">
       <div class="actions">
@@ -470,15 +470,15 @@ function fillMeaning(card, m) {
   const alts = card.querySelector('[data-alts]');
   if (!m || !m.text) {
     ko.className = 'ko failed';
-    ko.textContent = card.dataset.en || '한국어 뜻을 가져오지 못했어요';
-    ko.title = '한국어 번역을 가져오지 못해 영어 뜻을 표시합니다';
+    ko.textContent = card.dataset.en || '한국어 뜻을 불러오지 못했어요';
+    ko.title = '한국어 뜻을 불러오지 못해 영어 뜻을 보여 드려요';
     return;
   }
   ko.className = 'ko';
   ko.innerHTML =
     (m.pos ? `<span class="pos-tag">${esc(m.pos)}</span>` : '') +
     esc(m.text) +
-    (m.kind === 'mt' ? ` <span class="mt-tag" title="사전에 없는 단어라 무료 번역 API 결과를 보여 줍니다">자동 번역</span>` : '');
+    (m.kind === 'mt' ? ` <span class="mt-tag" title="사전에 한국어 풀이가 없어 자동 번역한 뜻이에요. 참고해 주세요.">자동 번역</span>` : '');
   ko.title = [m.full && m.full !== m.text ? m.full : '', m.provider ? `출처: ${m.provider}` : ''].filter(Boolean).join('\n');
   card.dataset.ko = m.text;
   const altText = meaningAltsHTML(m.alts);
@@ -648,7 +648,7 @@ function renderChar(info) {
     })
     .catch(() => {
       const el = $('#char-ko');
-      if (el) el.textContent = '번역을 가져오지 못했어요';
+      if (el) el.textContent = '번역을 불러오지 못했어요';
     });
 }
 
@@ -660,7 +660,7 @@ function showStrokes(c) {
   const box = $('#stroke-box');
   if (!box) return;
   if (!window.HanziWriter) {
-    box.textContent = '획순 라이브러리를 불러오지 못했어요 (인터넷 연결 확인)';
+    box.textContent = '획순을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';
     state.writer = null;
     return;
   }
@@ -688,7 +688,7 @@ function showStrokes(c) {
           .then(onComplete, onError);
       },
       onLoadCharDataError: () => {
-        box.textContent = '이 글자는 획순 데이터가 없어요';
+        box.textContent = '이 글자의 획순을 불러오지 못했어요';
         state.writer = null;
       },
     });
@@ -715,7 +715,7 @@ function strokeAction(kind) {
     w.loopCharacterAnimation();
   } else if (kind === 'quiz') {
     w.quiz({
-      onComplete: (s) => toast(`완성! 틀린 획 ${s.totalMistakes}개`),
+      onComplete: (s) => toast(`다 썼어요! 틀리게 그은 횟수 ${s.totalMistakes}번`),
     });
     toast('칸 안에 획순대로 그어 보세요');
   }
@@ -734,7 +734,7 @@ function loadEngineInfo() {
     bits.push(`후보 순위: ${s.providers.candidates}`);
     bits.push(`한국어 뜻: ${s.providers.korean}`);
   }
-  if (s.data) bits.push(`데이터 ${s.data.version} (${s.data.fromCache ? '기기에 저장됨' : '새로 받음'}, ${s.data.ms}ms)`);
+  if (s.data) bits.push(`데이터 ${s.data.version} (${s.data.fromCache ? '이 기기에 저장됨' : '방금 받음'})`);
   $('#engine').textContent = bits.join(' · ');
 }
 

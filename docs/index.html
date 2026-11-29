@@ -33,8 +33,8 @@
   <main>
     <form id="search-form" class="search" role="search" autocomplete="off">
       <input id="q" name="q" type="search" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="search"
-             placeholder="병음 입력 — ben zi, xihuan, xi3 huan, 喜欢"
-             aria-label="병음 또는 한자 검색어">
+             placeholder="병음·한자·한국어로 검색 (예: xi huan)"
+             aria-label="병음·한자·한국어 검색어">
       <button type="button" class="cam-btn" id="ocr-btn" aria-label="사진에서 한자 찾기" title="사진에서 한자 찾기">📷</button>
       <button type="submit" class="search-btn">검색</button>
       <input type="file" id="ocr-file" accept="image/*" hidden>
@@ -52,8 +52,8 @@
     <div class="chips-row" id="history" hidden></div>
 
     <p class="tip">
-      성조는 숫자(<code>xi3</code>)나 부호(<code>xǐ</code>)로 좁힐 수 있어요 · ü는 <code>v</code>로(<code>lv</code>) ·
-      띄어쓰기는 선택 · 한자나 한국어(<code>좋아하다</code>)로도 찾을 수 있어요
+      성조는 숫자(<code>xi3</code>)나 부호(<code>xǐ</code>)로 붙일 수 있어요 · ü는 <code>v</code>로 써요(<code>lv</code>) ·
+      띄어쓰기는 안 해도 돼요 · 한자나 한국어(<code>좋아하다</code>)로도 찾을 수 있어요
     </p>
 
     <section id="status" class="status" aria-live="polite"></section>
@@ -100,7 +100,7 @@
       <a href="https://hanziwriter.org" target="_blank" rel="noopener">Hanzi Writer</a>
       · <a href="https://github.com/665ybrrhxp-wq/pinyin-search/blob/main/DATA-LICENSES.md" target="_blank" rel="noopener">출처·라이선스 전문</a>
     </p>
-    <p>한국어 뜻은 위키낱말사전 풀이를 먼저 쓰고, 없으면 무료 번역 API 결과를 <b>자동 번역</b> 표시와 함께 보여 줍니다(참고용). 사전 데이터는 처음 한 번 받은 뒤 이 기기에 저장되어 오프라인에서도 검색됩니다.</p>
+    <p>한국어 뜻은 위키낱말사전 풀이를 먼저 보여 드려요. 풀이가 없으면 <b>자동 번역</b>을 보여 드리니 참고해 주세요. 사전 자료는 처음 한 번 받아 두면 인터넷 없이도 병음·한자로 검색할 수 있어요.</p>
     <p id="engine" class="engine"></p>
   </footer>
 

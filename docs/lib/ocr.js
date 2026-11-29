@@ -42,7 +42,7 @@ function loadTesseract() {
       s.onload = () => resolve(window.Tesseract);
       s.onerror = () => {
         scriptPromise = null;
-        reject(new Error('인식 엔진을 불러오지 못했어요 (처음 한 번은 인터넷 연결이 필요해요)'));
+        reject(new Error('글자 읽기 기능을 불러오지 못했어요. 처음 한 번은 인터넷 연결이 필요해요.'));
       };
       document.head.appendChild(s);
     });
@@ -51,10 +51,10 @@ function loadTesseract() {
 }
 
 const STATUS_KO = {
-  'loading tesseract core': '인식 엔진 불러오는 중',
-  'initializing tesseract': '인식 엔진 준비 중',
+  'loading tesseract core': '글자 읽기 기능 불러오는 중',
+  'initializing tesseract': '글자 읽기 기능 준비 중',
   'loading language traineddata': '언어 데이터 불러오는 중',
-  'loading language traineddata (from cache)': '언어 데이터 여는 중',
+  'loading language traineddata (from cache)': '언어 데이터 준비 중',
   'initializing api': '준비 중',
   'recognizing text': '글자 인식 중',
 };
@@ -123,20 +123,20 @@ function setStatus(html) {
 function render(file) {
   const url = URL.createObjectURL(file);
   $('#ocr-body').innerHTML = `
-    <p class="legend">인식할 부분을 손가락(마우스)으로 끌어서 고르세요. 고르지 않으면 사진 전체를 읽어요.</p>
+    <p class="legend">읽을 부분을 손가락(마우스)으로 끌어서 골라 주세요. 고르지 않으면 사진 전체를 읽어요.</p>
     <div class="ocr-stage" id="ocr-stage">
       <img id="ocr-img" alt="고른 사진" draggable="false">
       <div class="ocr-rect" id="ocr-rect" hidden></div>
     </div>
     <div class="ocr-opts">
       <label><input type="checkbox" id="ocr-kor"> 한글이 섞인 페이지 (교재 등)</label>
-      <button type="button" class="chip" id="ocr-reset">전체 선택</button>
+      <button type="button" class="chip" id="ocr-reset">사진 전체</button>
     </div>
     <div class="ocr-actions">
-      <button type="button" class="search-btn ocr-go" id="ocr-go" title="무료 · 사진이 기기 밖으로 나가지 않음">인식하기</button>
+      <button type="button" class="search-btn ocr-go" id="ocr-go" title="무료 · 사진이 기기 밖으로 나가지 않아요">기본 읽기</button>
       ${
         relayUrl()
-          ? `<button type="button" class="search-btn ocr-go ocr-ai" id="ocr-ai" title="손글씨·어두운 사진도 더 잘 읽음 · 사진이 Google 로 전송됨">✨ AI로 읽기</button>`
+          ? `<button type="button" class="search-btn ocr-go ocr-ai" id="ocr-ai" title="손글씨·어두운 사진도 더 잘 읽어요 · 고른 부분을 Claude(바쁠 땐 Google Gemini)로 보내요">✨ AI로 읽기</button>`
           : ''
       }
     </div>
@@ -196,7 +196,7 @@ async function recognize() {
   // 중국어만 있는 사진은 chi_sim 단독이 조금 더 정확해서 기본값은 chi_sim
   const langs = $('#ocr-kor').checked ? 'kor+chi_sim' : 'chi_sim';
   const first = !window.Tesseract;
-  setStatus(`<span class="loading">${first ? '인식 엔진 받는 중 (처음 한 번, 약 5MB)' : '준비 중'}</span>`);
+  setStatus(`<span class="loading">${first ? '글자 읽기 기능 받는 중 (처음 한 번, 약 5MB)' : '준비 중'}</span>`);
   try {
     const worker = await getWorker(langs, (label, p) =>
       setStatus(`<span class="loading">${esc(label)}${p != null && p > 0 && p < 1 ? ` ${Math.round(p * 100)}%` : ''}</span>`),
@@ -208,7 +208,7 @@ async function recognize() {
     if (!lines.length) {
       setStatus(`<span class="warn">한자를 찾지 못했어요 (${secs}초). 글자 부분만 크게 골라 다시 해 보세요.</span>`);
     } else {
-      setStatus(`<span>${lines.length}줄 인식 (${secs}초) · 틀린 글자는 고친 뒤 검색하세요</span>`);
+      setStatus(`<span>${lines.length}줄을 읽었어요 (${secs}초) · 틀린 글자는 고친 뒤 검색해 주세요</span>`);
       showResult(lines);
     }
   } catch (err) {
@@ -257,9 +257,9 @@ async function relay(path, opts = {}) {
     res = await fetch(relayUrl() + path, { ...opts, credentials: 'omit' });
   } catch (err) {
     if (err && err.name === 'AbortError') {
-      throw Object.assign(new Error("AI 응답이 너무 늦어요. 잠시 뒤 다시 하거나 기본 '인식하기'를 써 주세요."), { code: 'timeout' });
+      throw Object.assign(new Error("AI 응답이 너무 늦어요. 잠시 뒤 다시 해 보거나 '기본 읽기'를 눌러 주세요."), { code: 'timeout' });
     }
-    throw Object.assign(new Error('AI 서버에 연결하지 못했어요 (인터넷 연결 확인)'), { code: 'network' });
+    throw Object.assign(new Error('AI 서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'), { code: 'network' });
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { code: data.code, usage: data.usage });
@@ -269,7 +269,7 @@ async function relay(path, opts = {}) {
 function usageText(u) {
   if (!u || !u.user) return '';
   const left = Math.max(0, Math.min(u.user.limit - u.user.used, u.total.limit - u.total.used));
-  return `오늘 남은 AI 횟수 ${left}회`;
+  return `오늘 AI를 ${left}번 더 쓸 수 있어요`;
 }
 
 /** 비밀번호 입력 화면 (처음 한 번 또는 틀렸을 때) */
@@ -278,14 +278,14 @@ function askPassword(message) {
   box.innerHTML = `
     <div class="ocr-ai-form">
       <p class="ocr-ai-note"><b>✨ AI로 읽기</b>는 고른 부분의 사진을 AI(<b>Claude</b>, 붐빌 때는 <b>Google Gemini</b>)로 보내 읽어요.
-        사진은 저장하지 않지만, Gemini 무료 사용분으로 처리될 때는 Google 이 서비스 개선에 활용할 수 있으니
+        이 앱은 사진을 저장하지 않아요. 다만 Gemini 무료 버전으로 처리될 때는 Google이 서비스 개선에 사용할 수 있으니
         개인정보가 담긴 사진은 보내지 마세요. 하루 사용 횟수에 한도가 있어요.</p>
       ${message ? `<p class="err">${esc(message)}</p>` : ''}
       <label class="ocr-ai-label">AI 사용 비밀번호
         <input type="password" id="ocr-ai-pass" autocomplete="off" placeholder="받은 비밀번호">
       </label>
-      <label class="ocr-ai-remember"><input type="checkbox" id="ocr-ai-remember" checked> 이 기기에 기억하기</label>
-      <button type="button" class="search-btn ocr-go" id="ocr-ai-ok">확인하고 AI로 읽기</button>
+      <label class="ocr-ai-remember"><input type="checkbox" id="ocr-ai-remember" checked> 이 기기에 비밀번호 저장</label>
+      <button type="button" class="search-btn ocr-go" id="ocr-ai-ok">AI로 읽기</button>
     </div>`;
   setTimeout(() => $('#ocr-ai-pass') && $('#ocr-ai-pass').focus(), 50);
 }
@@ -333,14 +333,14 @@ async function aiRecognize(passFromForm) {
       setStatus(`<span class="warn">AI도 한자를 찾지 못했어요 (${took}초).</span>`);
       $('#ocr-result').innerHTML = '';
     } else {
-      setStatus(`<span>AI가 ${lines.length}줄을 읽었어요 (${took}초) · 틀린 글자는 고친 뒤 검색하세요</span>`);
+      setStatus(`<span>AI가 ${lines.length}줄을 읽었어요 (${took}초) · 틀린 글자는 고친 뒤 검색해 주세요</span>`);
       showResult(lines);
     }
   } catch (err) {
     if (err.code === 'auth') {
       savePass('');
       sessionPass = '';
-      askPassword('비밀번호가 맞지 않아요. 다시 넣어 주세요.');
+      askPassword('비밀번호가 맞지 않아요. 다시 입력해 주세요.');
       setStatus('');
     } else {
       setStatus(`<span class="err">${esc(err.message)}</span>${err.usage ? ` <span class="legend">${esc(usageText(err.usage))}</span>` : ''}`);

@@ -242,7 +242,7 @@ async function callGemini(env, base64, budgetLimitMs = Infinity) {
       // 시간 초과(또는 연결 실패) → 다음 모델로
       const timedOut = ctrl.signal.aborted;
       console.log(JSON.stringify({ event: 'gemini', model, status: timedOut ? 'timeout' : 'network', ms: Date.now() - t0 }));
-      lastErr = new UpstreamError(504, timedOut ? `${model} 응답 시간 초과` : `${model} 연결 실패`);
+      lastErr = new UpstreamError(504, timedOut ? `${model} 응답이 너무 늦어요` : `${model}에 연결하지 못했어요`);
       if (cachedModel === model) cachedModel = null;
       continue;
     } finally {
@@ -262,7 +262,7 @@ async function callGemini(env, base64, budgetLimitMs = Infinity) {
     const cand = (data.candidates || [])[0];
     if (!cand) {
       const reason = data.promptFeedback && data.promptFeedback.blockReason;
-      throw new UpstreamError(502, reason ? `Gemini 가 사진을 거부했어요 (${reason})` : 'Gemini 응답이 비어 있어요');
+      throw new UpstreamError(502, reason ? `Gemini가 이 사진은 읽을 수 없다고 했어요 (${reason})` : 'Gemini 응답이 비어 있어요');
     }
     const text = ((cand.content && cand.content.parts) || [])
       .map((p) => p.text || '')
@@ -274,7 +274,7 @@ async function callGemini(env, base64, budgetLimitMs = Infinity) {
   // 한도 초과가 한 번이라도 있었으면 그것을, 모두 느리거나 붐볐으면 '바쁨'을 알림
   if (quotaErr) throw quotaErr;
   if (lastErr && allBusy) throw new UpstreamError(503, lastErr.message);
-  throw lastErr || new UpstreamError(503, 'Gemini 가 제시간에 응답하지 않았어요');
+  throw lastErr || new UpstreamError(503, 'Gemini가 제시간에 응답하지 않았어요');
 }
 
 /* ---------------- Claude (Anthropic) ---------------- */
@@ -316,7 +316,7 @@ async function callClaude(env, base64, timeoutMs, modelOverride) {
     console.log(
       JSON.stringify({ event: 'claude', model: response.model, status: 200, ms: Date.now() - t0, in: u.input_tokens, out: u.output_tokens, stop: response.stop_reason }),
     );
-    if (response.stop_reason === 'refusal') throw new UpstreamError(422, 'AI 가 이 사진은 읽을 수 없다고 했어요');
+    if (response.stop_reason === 'refusal') throw new UpstreamError(422, 'AI가 이 사진은 읽을 수 없다고 했어요');
     const text = response.content
       .filter((b) => b.type === 'text')
       .map((b) => b.text)
@@ -336,15 +336,15 @@ async function callClaude(env, base64, timeoutMs, modelOverride) {
     const timedOut = err instanceof APIConnectionTimeoutError;
     console.log(JSON.stringify({ event: 'claude', model, status: err.status || (timedOut ? 'timeout' : 'network'), ms: Date.now() - t0 }));
     // 가장 구체적인 오류부터 (OverloadedError·5xx 는 InternalServerError 계열)
-    if (timedOut) throw new UpstreamError(504, 'Claude 응답 시간 초과');
-    if (err instanceof RateLimitError) throw new UpstreamError(429, 'Claude 사용 한도에 걸렸어요');
+    if (timedOut) throw new UpstreamError(504, 'Claude 응답이 너무 늦어요');
+    if (err instanceof RateLimitError) throw new UpstreamError(429, 'Claude 사용 한도를 넘었어요');
     if (err instanceof InternalServerError) throw new UpstreamError(503, 'Claude 서버가 바빠요');
     if (err instanceof AuthenticationError || err instanceof PermissionDeniedError) {
-      throw new UpstreamError(401, 'Claude API 키를 확인해 주세요');
+      throw new UpstreamError(401, 'AI 연결 설정에 문제가 있어요. 관리자에게 알려 주세요');
     }
-    if (err instanceof BadRequestError) throw new UpstreamError(400, `Claude 요청 오류: ${err.message}`);
-    if (err instanceof APIConnectionError) throw new UpstreamError(502, 'Claude 에 연결하지 못했어요');
-    throw new UpstreamError(502, `Claude 오류: ${err.message}`);
+    if (err instanceof BadRequestError) throw new UpstreamError(400, `AI가 사진을 처리하지 못했어요 (${err.message})`);
+    if (err instanceof APIConnectionError) throw new UpstreamError(502, 'Claude에 연결하지 못했어요');
+    throw new UpstreamError(502, `AI가 사진을 처리하지 못했어요 (${err.message})`);
   }
 }
 
@@ -380,7 +380,7 @@ async function callAI(env, base64) {
       lastErr = err;
     }
   }
-  throw lastErr || new UpstreamError(503, 'AI 가 제시간에 응답하지 않았어요');
+  throw lastErr || new UpstreamError(503, 'AI가 제시간에 응답하지 않았어요');
 }
 
 /* ---------------- 발음 음성 (단어장 MP4 만들기용) ---------------- */
@@ -394,13 +394,13 @@ const TTS_MAX_CHARS = 200;
  * 비밀번호·API 키 불필요, 병음 사전 사이트(Origin)에서 온 요청만 받음. 결과는 7일 동안 Cloudflare 캐시에 둠.
  */
 async function tts(request, env, url, cors) {
-  if (!request.headers.get('Origin')) return json({ error: '허용되지 않은 사이트예요', code: 'origin' }, 403, cors);
+  if (!request.headers.get('Origin')) return json({ error: '이 사이트에서는 쓸 수 없어요', code: 'origin' }, 403, cors);
   const tl = url.searchParams.get('tl') || '';
   const q = (url.searchParams.get('q') || '').trim();
   if (!TTS_LANGS.has(tl)) return json({ error: '지원하지 않는 언어예요', code: 'bad_lang' }, 400, cors);
   const len = [...q].length;
   if (!len || len > TTS_MAX_CHARS) {
-    return json({ error: `글자는 1~${TTS_MAX_CHARS}자여야 해요`, code: 'bad_text' }, 400, cors);
+    return json({ error: `글자 수는 1~${TTS_MAX_CHARS}자여야 해요`, code: 'bad_text' }, 400, cors);
   }
 
   const params = new URLSearchParams({ client: 'gtx', ie: 'UTF-8', tl, q });
@@ -497,7 +497,7 @@ async function handle(request, env, cors) {
   if (url.pathname === '/tts' && request.method === 'GET') return tts(request, env, url, cors);
 
   if (!providerOrder(env).length || !env.OCR_USAGE || !parsePasswords(env).length) {
-    return json({ error: '중계 서버 설정이 끝나지 않았어요 (키·비밀번호·KV 확인)', code: 'not_configured' }, 503, cors);
+    return json({ error: 'AI 읽기 설정이 아직 끝나지 않았어요. 관리자에게 알려 주세요', code: 'not_configured' }, 503, cors);
   }
 
   if (url.pathname === '/usage' && request.method === 'GET') {
@@ -518,16 +518,16 @@ async function handle(request, env, cors) {
     const base64 = (await request.text()).trim();
     if (!base64) return json({ error: '사진이 비어 있어요', code: 'bad_image' }, 400, cors);
     if (base64.length > num(env.MAX_IMAGE_BASE64, 4000000)) {
-      return json({ error: '사진이 너무 커요', code: 'too_large' }, 413, cors);
+      return json({ error: '사진이 너무 커요. 더 작은 부분을 골라 주세요', code: 'too_large' }, 413, cors);
     }
-    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return json({ error: '사진 형식이 올바르지 않아요', code: 'bad_image' }, 400, cors);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return json({ error: '읽을 수 없는 사진 형식이에요', code: 'bad_image' }, 400, cors);
 
     let usage = await readUsage(env, user);
     if (usage.total.used >= usage.total.limit) {
-      return json({ error: '오늘 전체 AI 사용 한도를 다 썼어요. 내일 다시 써 주세요.', code: 'limit_total', usage }, 429, cors);
+      return json({ error: '오늘 앱 전체의 AI 사용 한도를 다 썼어요. 내일 다시 이용해 주세요.', code: 'limit_total', usage }, 429, cors);
     }
     if (usage.user.used >= usage.user.limit) {
-      return json({ error: `오늘 쓸 수 있는 AI 횟수(${usage.user.limit}회)를 다 썼어요.`, code: 'limit_user', usage }, 429, cors);
+      return json({ error: `오늘 AI 사용 횟수(${usage.user.limit}회)를 다 썼어요. 내일 다시 이용해 주세요.`, code: 'limit_user', usage }, 429, cors);
     }
     usage = await countUse(env, user, usage); // 호출 전에 셈 (실패해도 되돌리지 않음 — 남용 방지)
 
@@ -540,12 +540,12 @@ async function handle(request, env, cors) {
       const status = err instanceof UpstreamError ? err.status : 0;
       if (status === 422) return json({ error: err.message, code: 'refused', usage }, 422, cors);
       if (status === 429) {
-        return json({ error: 'AI 사용 한도에 걸렸어요. 잠시 뒤나 내일 다시 써 주세요.', code: 'ai_quota', usage }, 429, cors);
+        return json({ error: 'AI 사용 한도를 넘었어요. 잠시 뒤나 내일 다시 이용해 주세요.', code: 'ai_quota', usage }, 429, cors);
       }
       if (status === 503 || status === 504) {
         return json(
           {
-            error: "AI 서버가 지금 바빠요(응답 지연·과부하). 잠시 뒤 다시 해 보거나 기본 '인식하기'를 써 주세요.",
+            error: "AI 서버가 지금 바빠요. 잠시 뒤 다시 해 보거나 '기본 읽기'를 눌러 주세요.",
             code: 'ai_busy',
             usage,
           },
@@ -553,7 +553,7 @@ async function handle(request, env, cors) {
           cors,
         );
       }
-      return json({ error: `AI 오류: ${err.message}`, code: 'upstream', upstreamStatus: status, usage }, 502, cors);
+      return json({ error: `AI가 사진을 처리하지 못했어요 (${err.message})`, code: 'upstream', upstreamStatus: status, usage }, 502, cors);
     }
   }
 
@@ -569,7 +569,7 @@ async function handle(request, env, cors) {
     if (!EVAL_MODELS.includes(model)) return json({ error: '평가할 수 없는 모델이에요', code: 'bad_model', models: EVAL_MODELS }, 400, cors);
     const base64 = (await request.text()).trim();
     if (!base64 || base64.length > num(env.MAX_IMAGE_BASE64, 4000000) || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
-      return json({ error: '사진 형식이 올바르지 않아요', code: 'bad_image' }, 400, cors);
+      return json({ error: '읽을 수 없는 사진 형식이에요', code: 'bad_image' }, 400, cors);
     }
     const key = `${today()}:eval:${user}`;
     const used = Number(await env.OCR_USAGE.get(key)) || 0;
@@ -584,7 +584,7 @@ async function handle(request, env, cors) {
     }
   }
 
-  return json({ error: '없는 주소예요', code: 'not_found' }, 404, cors);
+  return json({ error: '찾을 수 없는 주소예요', code: 'not_found' }, 404, cors);
 }
 
 export default {
@@ -594,11 +594,11 @@ export default {
     const cors = corsHeaders(allowed);
     if (request.method === 'OPTIONS') return new Response(null, { status: allowed ? 204 : 403, headers: cors });
     // 브라우저에서 온 요청은 병음 사전 사이트에서만 허용 (curl 등은 비밀번호로 막음)
-    if (origin && !allowed) return json({ error: '허용되지 않은 사이트예요', code: 'origin' }, 403, cors);
+    if (origin && !allowed) return json({ error: '이 사이트에서는 쓸 수 없어요', code: 'origin' }, 403, cors);
     try {
       return await handle(request, env, cors);
     } catch (err) {
-      return json({ error: `중계 서버 오류: ${err.message}`, code: 'internal' }, 500, cors);
+      return json({ error: `서버에 문제가 생겼어요. 잠시 뒤 다시 해 보세요 (${err.message})`, code: 'internal' }, 500, cors);
     }
   },
 };
